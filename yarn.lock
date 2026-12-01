@@ -549,10 +549,10 @@ googleapis-common@^9.0.0:
     qs "^6.7.0"
     url-template "^2.0.8"
 
-googleapis@^188.0.0:
-  version "188.0.0"
-  resolved "https://registry.yarnpkg.com/googleapis/-/googleapis-188.0.0.tgz#e150d5025bb4d0137c0fe55d293a4b48ab77d402"
-  integrity sha512-dLGvMAlYOiemwYnhFoy1bDd+dnB6o8mGxnXhLCirAjAww8F/Qs59XY3EHm7p7RGENtDRTqyM7oV7DQ22V4BaOA==
+googleapis@^190.0.0:
+  version "190.0.0"
+  resolved "https://registry.yarnpkg.com/googleapis/-/googleapis-190.0.0.tgz#f2df733957c3972b79e3038c4346b277726a9298"
+  integrity sha512-/1dTKpv9epj6RPMsrlKdyNtby1flh+d39rCWYCU+6bY4RHgZUPYB+B9cRKYsBqqTWyfBkHum0NCthIWJROcUjw==
   dependencies:
     google-auth-library "^11.0.0"
     googleapis-common "^9.0.0"
