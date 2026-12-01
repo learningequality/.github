@@ -54,7 +54,7 @@ jobs:
             return await script({github, context, core});
       - name: Send Slack notifications
         if: ${{ steps.unassign.outputs.unassignments != '' }}
-        uses: slackapi/slack-github-action@v4.0.0
+        uses: slackapi/slack-github-action@v4.1.0
         with:
           webhook-type: incoming-webhook
           webhook: ${{ secrets.SLACK_COMMUNITY_NOTIFICATIONS_WEBHOOK_URL }}
