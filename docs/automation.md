@@ -54,6 +54,7 @@ No edits required. Then set the secrets:
 | `LE_BOT_PRIVATE_KEY` | yes | GitHub App private key for bot authentication |
 | `SLACK_WEBHOOK_URL` | no | Slack `#support-dev` channel webhook |
 | `SLACK_COMMUNITY_NOTIFICATIONS_WEBHOOK_URL` | no | Slack `#support-dev-notifications` channel webhook |
+| `SLACK_PUBLIC_DEV_COMMUNITY_WEBHOOK_URL` | no | Slack `#dev-community` channel webhook |
 
 Every automation except `resolve-bot-pr-threads` authenticates as `learning-equality-bot[bot]`, the
 GitHub App behind `LE_BOT_APP_ID`, so the two required secrets must be set. `resolve-bot-pr-threads`
@@ -62,7 +63,8 @@ uses the default `GITHUB_TOKEN` instead.
 Optional means that you accept losing the automations that use the secret. It does not mean that
 they degrade gracefully. The generated caller forwards every key, so an absent secret reaches the
 leaf workflow as an empty string, and every automation that needs it fails at run time.
-`SLACK_COMMUNITY_NOTIFICATIONS_WEBHOOK_URL` reaches four of them.
+`SLACK_COMMUNITY_NOTIFICATIONS_WEBHOOK_URL` reaches four of them, and
+`SLACK_PUBLIC_DEV_COMMUNITY_WEBHOOK_URL` two.
 
 ## Adding or toggling an automation
 

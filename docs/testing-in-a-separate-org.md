@@ -19,8 +19,12 @@ A separate organization is worth the setup when:
    set to read and write, and metadata set to read. Install it on the repos you will test with.
 3. Generate a private key for the app. Set `LE_BOT_APP_ID` to the app's ID and `LE_BOT_PRIVATE_KEY`
    to the contents of the key file, at the organization or repository level.
-4. Add `SLACK_WEBHOOK_URL` and `SLACK_COMMUNITY_NOTIFICATIONS_WEBHOOK_URL` if you want to test the
-   Slack automations. Without them, those steps fail, but the rest still runs.
+4. Add `SLACK_WEBHOOK_URL`, `SLACK_COMMUNITY_NOTIFICATIONS_WEBHOOK_URL` and
+   `SLACK_PUBLIC_DEV_COMMUNITY_WEBHOOK_URL` if you want to test the Slack automations. Without them,
+   those steps fail, but the rest still runs. The two `#dev-community` automations post only in a repo
+   named after a `COMMUNITY_REPOS` entry, whatever the owner. The all-assigned message posts only
+   when every `COMMUNITY_REPOS` name exists in the organization and is public: the run's token is
+   scoped to the repo that triggered it.
 5. For the spreadsheet, create a Google Cloud project, enable the Google Sheets API, and create a
    service account. On the service account, open the Keys tab, add a key, and choose JSON. Set
    `GH_UPLOADER_GCP_SA_CREDENTIALS` to the contents of the file.

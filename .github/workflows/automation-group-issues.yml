@@ -8,11 +8,14 @@ on:
   workflow_call:
     secrets:
       LE_BOT_APP_ID:
-        description: "Forwarded to: issue-open, issue-label-header, good-first-issue-comment, community-contribution-label, issue-validation"
+        description: "Forwarded to: issue-open, issue-label-header, good-first-issue-comment, community-contribution-label, issue-validation, dev-community-issue-notification"
         required: true
       LE_BOT_PRIVATE_KEY:
-        description: "Forwarded to: issue-open, issue-label-header, good-first-issue-comment, community-contribution-label, issue-validation"
+        description: "Forwarded to: issue-open, issue-label-header, good-first-issue-comment, community-contribution-label, issue-validation, dev-community-issue-notification"
         required: true
+      SLACK_PUBLIC_DEV_COMMUNITY_WEBHOOK_URL:
+        description: "Forwarded to: dev-community-issue-notification"
+        required: false
 jobs:
   issue-open:
     name: Issue Open
@@ -59,3 +62,13 @@ jobs:
     secrets:
       LE_BOT_APP_ID: ${{ secrets.LE_BOT_APP_ID }}
       LE_BOT_PRIVATE_KEY: ${{ secrets.LE_BOT_PRIVATE_KEY }}
+  dev-community-issue-notification:
+    name: Dev Community Issue Notification
+    if: ${{ github.event_name == 'issues' && ((github.event.action == 'labeled' && github.event.label.name == 'help wanted') || (contains(fromJSON('["assigned","unassigned","reopened"]'), github.event.action) && contains(github.event.issue.labels.*.name, 'help wanted'))) }}
+    uses: learningequality/.github/.github/workflows/dev-community-notification.yml@main
+    permissions:
+      contents: read
+    secrets:
+      LE_BOT_APP_ID: ${{ secrets.LE_BOT_APP_ID }}
+      LE_BOT_PRIVATE_KEY: ${{ secrets.LE_BOT_PRIVATE_KEY }}
+      SLACK_PUBLIC_DEV_COMMUNITY_WEBHOOK_URL: ${{ secrets.SLACK_PUBLIC_DEV_COMMUNITY_WEBHOOK_URL }}

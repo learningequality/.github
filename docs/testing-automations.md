@@ -34,6 +34,13 @@ Keep that account out of the organization. Adding it makes these automations ski
 Test it from a branch with `gh workflow run update-pr-spreadsheet.yml --ref <branch> -f dry_run=true`,
 which logs the rows it would write.
 
+## Testing the `#dev-community` notifications
+
+`dev-community-review-notification` and `dev-community-issue-notification` post nothing in
+`test-actions`, which is outside `COMMUNITY_REPOS`. Where they do run, they post to the public
+`#dev-community` channel. To test them without posting there, use a
+[separate organization](./testing-in-a-separate-org.md).
+
 ## Testing the sync workflow
 
 Run `Sync automation template` from the Actions tab with `only` set to `test-actions`. This limits

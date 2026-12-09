@@ -161,6 +161,28 @@ automations:
       LE_BOT_PRIVATE_KEY: required
       SLACK_WEBHOOK_URL: optional
       SLACK_COMMUNITY_NOTIFICATIONS_WEBHOOK_URL: optional
+  - name: dev-community-review-notification
+    enabled: true
+    leaf: dev-community-notification.yml
+    on:
+      pull_request_target:
+        types: [labeled]
+    if: "github.event_name == 'pull_request_target' && github.event.action == 'labeled' && github.event.label.name == 'community-review'"
+    secrets:
+      LE_BOT_APP_ID: required
+      LE_BOT_PRIVATE_KEY: required
+      SLACK_PUBLIC_DEV_COMMUNITY_WEBHOOK_URL: optional
+  - name: dev-community-issue-notification
+    enabled: true
+    leaf: dev-community-notification.yml
+    on:
+      issues:
+        types: [labeled, assigned, unassigned, reopened]
+    if: "github.event_name == 'issues' && ((github.event.action == 'labeled' && github.event.label.name == 'help wanted') || (contains(fromJSON('[\"assigned\",\"unassigned\",\"reopened\"]'), github.event.action) && contains(github.event.issue.labels.*.name, 'help wanted')))"
+    secrets:
+      LE_BOT_APP_ID: required
+      LE_BOT_PRIVATE_KEY: required
+      SLACK_PUBLIC_DEV_COMMUNITY_WEBHOOK_URL: optional
   - name: resolve-bot-pr-threads
     enabled: true
     leaf: resolve_bot_pr_threads.yml

@@ -184,6 +184,36 @@ Configure the following constants in `scripts/constants.js`:
 - `ISSUE_TEMPLATE_MAX_DAYS`: How long that label stays on before the sweep closes the issue.
 - `BOT_MESSAGE_ISSUE_TEMPLATE_CLOSED`: The comment posted when the sweep closes an issue.
 
+# `dev-community-review-notification` and `dev-community-issue-notification`
+
+Post contribution opportunities to the public Slack `#dev-community` channel through `SLACK_PUBLIC_DEV_COMMUNITY_WEBHOOK_URL`. Both share `dev-community-notification.yml` and `scripts/dev-community-notification.js`, and post only for repos in `COMMUNITY_REPOS`.
+
+- **Community review:** a pull request labeled `community-review`, whether by a person or by the bot. Links the pull request, the community review guidance, and all open community reviews.
+- **All `help wanted` issues assigned:** a free `help wanted` issue is assigned and no open, unassigned `help wanted` issue is left in any `COMMUNITY_REPOS` repo. Says the channel is notified when new issues become available and links all open community reviews.
+  - Assigning several people in one action posts once.
+  - Posts nothing if listing any repo fails, or if the issue's timeline does not yet show the whole action.
+- **`help wanted` issue available:** an open issue with no assignee is labeled `help wanted`, loses its last assignee (by a person or `unassign-inactive-issues`), or is reopened.
+  - An issue that still has an assignee posts nothing.
+  - Removing several assignees in one action posts once.
+
+Closing, transferring, or unlabeling an issue posts nothing.
+
+Every message ends with `DEV_COMMUNITY_FOOTER`:
+
+```
+🙌 *[kolibri] `help wanted` issue available: <issue-url|Title>*
+Comment on the issue to ask to be assigned.
+
+_Apart from `help wanted` issues, community reviews and occasional opportunities posted in this channel, the team can't open more areas for contribution for bandwidth reasons._
+```
+
+In `scripts/constants.js` set:
+- `DEV_COMMUNITY_MESSAGE_COMMUNITY_REVIEW`: Community review message
+- `DEV_COMMUNITY_MESSAGE_HELP_WANTED`: Available issue message
+- `DEV_COMMUNITY_MESSAGE_ALL_ASSIGNED`: All issues assigned message
+- `DEV_COMMUNITY_FOOTER`: Footer on every message
+- `COMMUNITY_REVIEWS_URL`: Search for all open community reviews
+
 # `holiday-message`
 
 Sends a holiday message to community pull requests and issue comments.

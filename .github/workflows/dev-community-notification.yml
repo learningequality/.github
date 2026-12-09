@@ -1,0 +1,48 @@
+name: Post contribution opportunities to dev-community
+on:
+  workflow_call:
+    secrets:
+      LE_BOT_APP_ID:
+        description: 'GitHub App ID for authentication'
+        required: true
+      LE_BOT_PRIVATE_KEY:
+        description: 'GitHub App Private Key for authentication'
+        required: true
+      SLACK_PUBLIC_DEV_COMMUNITY_WEBHOOK_URL:
+        description: 'Webhook URL for Slack #dev-community channel'
+        required: true
+jobs:
+  notify-dev-community:
+    name: Notify dev-community
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate App Token
+        id: generate-token
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.LE_BOT_APP_ID }}
+          private-key: ${{ secrets.LE_BOT_PRIVATE_KEY }}
+          permission-issues: read
+      - name: Checkout .github repository
+        uses: actions/checkout@v7
+        with:
+          repository: learningequality/.github
+          ref: main
+      - name: Run script
+        id: script
+        uses: actions/github-script@v9
+        with:
+          github-token: ${{ steps.generate-token.outputs.token }}
+          script: |
+            const script = require('./scripts/dev-community-notification.js');
+            return await script({ github, context, core });
+      - name: Send Slack notification to dev-community channel
+        if: ${{ steps.script.outputs.dev_community_message }}
+        uses: slackapi/slack-github-action@v4.1.0
+        with:
+          webhook-type: incoming-webhook
+          webhook: ${{ secrets.SLACK_PUBLIC_DEV_COMMUNITY_WEBHOOK_URL }}
+          payload: |
+            {
+              "text": ${{ toJSON(steps.script.outputs.dev_community_message) }}
+            }

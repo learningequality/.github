@@ -8,13 +8,16 @@ on:
   workflow_call:
     secrets:
       LE_BOT_APP_ID:
-        description: "Forwarded to: review-requested, pull-request-label, dependabot-reviewer, contributor-pr-reply, pull-request-template"
+        description: "Forwarded to: review-requested, pull-request-label, dependabot-reviewer, contributor-pr-reply, pull-request-template, dev-community-review-notification"
         required: true
       LE_BOT_PRIVATE_KEY:
-        description: "Forwarded to: review-requested, pull-request-label, dependabot-reviewer, contributor-pr-reply, pull-request-template"
+        description: "Forwarded to: review-requested, pull-request-label, dependabot-reviewer, contributor-pr-reply, pull-request-template, dev-community-review-notification"
         required: true
       SLACK_COMMUNITY_NOTIFICATIONS_WEBHOOK_URL:
         description: "Forwarded to: contributor-pr-reply"
+        required: false
+      SLACK_PUBLIC_DEV_COMMUNITY_WEBHOOK_URL:
+        description: "Forwarded to: dev-community-review-notification"
         required: false
 jobs:
   review-requested:
@@ -63,3 +66,13 @@ jobs:
     secrets:
       LE_BOT_APP_ID: ${{ secrets.LE_BOT_APP_ID }}
       LE_BOT_PRIVATE_KEY: ${{ secrets.LE_BOT_PRIVATE_KEY }}
+  dev-community-review-notification:
+    name: Dev Community Review Notification
+    if: ${{ github.event_name == 'pull_request_target' && github.event.action == 'labeled' && github.event.label.name == 'community-review' }}
+    uses: learningequality/.github/.github/workflows/dev-community-notification.yml@main
+    permissions:
+      contents: read
+    secrets:
+      LE_BOT_APP_ID: ${{ secrets.LE_BOT_APP_ID }}
+      LE_BOT_PRIVATE_KEY: ${{ secrets.LE_BOT_PRIVATE_KEY }}
+      SLACK_PUBLIC_DEV_COMMUNITY_WEBHOOK_URL: ${{ secrets.SLACK_PUBLIC_DEV_COMMUNITY_WEBHOOK_URL }}
