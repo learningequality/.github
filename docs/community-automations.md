@@ -54,7 +54,8 @@ In `scripts/constants.js` set:
 
 Posts a guidance comment when the `good first issue` or `help wanted` label is applied to an issue. Explains the `/assign` command, issue limits, cooldown, and links to contributing guidelines.
 
-- Only posts if the issue also has `help wanted` label
+- Only posts if the issue has both labels
+- Adds `help wanted` to a `good first issue` that lacks it; that label event then posts the comment and updates the header
 - Deletes any previous guidance comment from the bot before posting a new one
 - Identified by the `<!-- ASSIGN_GUIDANCE -->` HTML comment marker
 

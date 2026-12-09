@@ -19,8 +19,19 @@ module.exports = async ({ github, context, core }) => {
     const isHelpWanted = labelNames.includes(ISSUE_LABEL_HELP_WANTED);
     const isGoodFirstIssue = labelNames.includes(ISSUE_LABEL_GOOD_FIRST_ISSUE);
 
-    if (!isHelpWanted || !isGoodFirstIssue) {
-      core.info(`Issue #${issueNumber} missing 'help wanted' or 'good first issue' label`);
+    if (!isGoodFirstIssue) {
+      core.info(`Issue #${issueNumber} missing 'good first issue' label`);
+      return;
+    }
+
+    if (!isHelpWanted) {
+      await github.rest.issues.addLabels({
+        owner,
+        repo,
+        issue_number: issueNumber,
+        labels: [ISSUE_LABEL_HELP_WANTED],
+      });
+      core.info(`Added 'help wanted' to issue #${issueNumber}`);
       return;
     }
 
