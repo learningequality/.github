@@ -6,8 +6,9 @@ const {
   ISSUE_LABEL_GOOD_FIRST_ISSUE,
   ASSIGN_GUIDANCE_MARKER,
   BOT_MESSAGE_GOOD_FIRST_ISSUE_GUIDANCE,
+  BOT_MESSAGE_HELP_WANTED_GUIDANCE,
 } = require('./constants');
-const { sendBotMessage, deleteBotComments } = require('./utils');
+const { sendBotMessage, deleteBotComments, getLabels } = require('./utils');
 
 module.exports = async ({ github, context, core }) => {
   try {
@@ -15,16 +16,22 @@ module.exports = async ({ github, context, core }) => {
     const repo = context.repo.repo;
     const issueNumber = context.payload.issue.number;
 
-    const labelNames = (context.payload.issue.labels || []).map(l => l.name.toLowerCase());
+    // The issue's labels now, not the event's: a run can start after a later label event.
+    // If they cannot be read, the event's labels are the best available.
+    const currentLabels = await getLabels(owner, repo, issueNumber, github, core, {
+      strict: true,
+    });
+    const labelNames =
+      currentLabels ?? (context.payload.issue.labels || []).map(l => l.name.toLowerCase());
     const isHelpWanted = labelNames.includes(ISSUE_LABEL_HELP_WANTED);
     const isGoodFirstIssue = labelNames.includes(ISSUE_LABEL_GOOD_FIRST_ISSUE);
 
-    if (!isGoodFirstIssue) {
-      core.info(`Issue #${issueNumber} missing 'good first issue' label`);
+    if (!isGoodFirstIssue && !isHelpWanted) {
+      core.info(`Issue #${issueNumber} has neither 'good first issue' nor 'help wanted'`);
       return;
     }
 
-    if (!isHelpWanted) {
+    if (isGoodFirstIssue && !isHelpWanted) {
       await github.rest.issues.addLabels({
         owner,
         repo,
@@ -46,8 +53,11 @@ module.exports = async ({ github, context, core }) => {
       core,
     );
 
-    // Post new guidance comment
-    await sendBotMessage(issueNumber, BOT_MESSAGE_GOOD_FIRST_ISSUE_GUIDANCE, {
+    // Post new guidance comment; good first issue wins, as the more permissive
+    const guidance = isGoodFirstIssue
+      ? BOT_MESSAGE_GOOD_FIRST_ISSUE_GUIDANCE
+      : BOT_MESSAGE_HELP_WANTED_GUIDANCE;
+    await sendBotMessage(issueNumber, guidance, {
       github,
       context,
       core,

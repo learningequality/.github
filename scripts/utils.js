@@ -197,8 +197,9 @@ async function hasRecentBotComment(
 
 /**
  * Fetches all label names for an issue. Returns an array of lowercase label strings.
+ * A failed lookup gives an empty array, unless strict is set: then the result is null.
  */
-async function getLabels(owner, repo, issueNumber, github, core) {
+async function getLabels(owner, repo, issueNumber, github, core, { strict = false } = {}) {
   try {
     const allLabels = await github.paginate(github.rest.issues.listLabelsOnIssue, {
       owner,
@@ -208,7 +209,7 @@ async function getLabels(owner, repo, issueNumber, github, core) {
     return allLabels.map(label => label.name.toLowerCase());
   } catch (error) {
     core.warning(`Failed to fetch labels on issue #${issueNumber}: ${error.message}`);
-    return [];
+    return strict ? null : [];
   }
 }
 
@@ -448,6 +449,24 @@ async function getPullRequests(author, state, owner, repos, github, core, { stri
 }
 
 /**
+ * Counts the pull requests an author has merged anywhere in the organization, public only.
+ * Search answers 422 for an author whose activity is private, or whose login no longer
+ * resolves: the count is then unknown, never zero. Any other failure gives failed.
+ */
+async function getMergedPullRequestCount(author, owner, { github, core }) {
+  try {
+    const { data } = await github.rest.search.issuesAndPullRequests({
+      q: `org:${owner} is:public is:pr is:merged author:${author}`,
+      per_page: 1,
+    });
+    return { status: 'counted', count: data.total_count };
+  } catch (error) {
+    core.warning(`Failed to count merged pull requests by ${author}: ${error.message}`);
+    return { status: error.status === 422 ? 'unknown' : 'failed' };
+  }
+}
+
+/**
  * Deletes bot comments on an issue that contain a specific marker string.
  */
 async function deleteBotComments(issueNumber, botUsername, marker, owner, repo, github, core) {
@@ -558,6 +577,7 @@ module.exports = {
   addClosingIssueReference,
   getIssues,
   getPullRequests,
+  getMergedPullRequestCount,
   deleteBotComments,
   getRecentUnassignments,
 };

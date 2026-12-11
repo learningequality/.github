@@ -10,7 +10,8 @@ Manages GitHub issue comments. Sends Slack notifications and GitHub bot replies.
 | **Issue creator** | Private | regular, [assign keyword][assign-keywords] | No | Yes | No | - |
 | **Other** | Private | regular | No | Yes | No | - |
 | **Other** | Private | [assign keyword][assign-keywords] | No | Yes | Yes`*` | `BOT_MESSAGE_ISSUE_NOT_OPEN` |
-| **Other** | Unassigned `help-wanted` (not good first issue) | regular, [assign keyword][assign-keywords] | **Yes** | No | No | - |
+| **Other** | Unassigned `help-wanted` (not good first issue) | regular | **Yes** | No | No | - |
+| **Other** | Unassigned `help-wanted` (not good first issue) | [assign keyword][assign-keywords] | **Yes** | No | Yes`*` | `BOT_MESSAGE_KEYWORD_GOOD_FIRST_ISSUE` at or above the merge threshold, otherwise `BOT_MESSAGE_KEYWORD_HELP_WANTED` |
 | **Other** | Unassigned `help-wanted` + good first issue | regular | **Yes** | No | No | - |
 | **Other** | Unassigned `help-wanted` + good first issue | [assign keyword][assign-keywords] | **Yes** | No | Yes`*` | `BOT_MESSAGE_KEYWORD_GOOD_FIRST_ISSUE` |
 | **Other** | `help-wanted` assigned to commenter | regular, [assign keyword][assign-keywords] | **Yes** | No | No | - |
@@ -19,7 +20,9 @@ Manages GitHub issue comments. Sends Slack notifications and GitHub bot replies.
 | **Close contributor** | Private | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ISSUE_NOT_OPEN` |
 | **Close contributor** | `help-wanted` assigned to commenter | `/assign` command | No | No | No | - (silent no-op) |
 | **Close contributor** | `help-wanted` assigned to someone else | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ALREADY_ASSIGNED` |
-| **Close contributor** | Unassigned `help-wanted` (not good first issue) | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ASSIGN_NOT_GOOD_FIRST_ISSUE` |
+| **Close contributor** | Unassigned `help-wanted` (not good first issue), below the merge threshold | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ASSIGN_BELOW_MERGE_THRESHOLD` |
+| **Close contributor** | Unassigned `help-wanted` (not good first issue), merge count unknown | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ASSIGN_MERGE_COUNT_UNKNOWN` |
+| **Close contributor** | Unassigned `help-wanted` (not good first issue), at or above the merge threshold | `/assign` command | No | Yes | Yes | As for a good first issue: limit, progress gate, then `BOT_MESSAGE_ASSIGN_SUCCESS` |
 | **Close contributor** | Unassigned `help-wanted` + good first issue, under limit | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ASSIGN_SUCCESS` |
 | **Close contributor** | Unassigned `help-wanted` + good first issue, at limit | `/assign` command | No | Yes | Yes | Dynamic at-limit message |
 | **Close contributor** | Unassigned `help-wanted` + good first issue, one assigned issue without a PR in review | `/assign` command | No | Yes | Yes | Dynamic no-PR message naming that issue |
@@ -27,7 +30,9 @@ Manages GitHub issue comments. Sends Slack notifications and GitHub bot replies.
 | **Issue creator** | Private | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ISSUE_NOT_OPEN` |
 | **Issue creator** | `help-wanted` assigned to commenter | `/assign` command | No | No | No | - (silent no-op) |
 | **Issue creator** | `help-wanted` assigned to someone else | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ALREADY_ASSIGNED` |
-| **Issue creator** | Unassigned `help-wanted` (not good first issue) | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ASSIGN_NOT_GOOD_FIRST_ISSUE` |
+| **Issue creator** | Unassigned `help-wanted` (not good first issue), below the merge threshold | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ASSIGN_BELOW_MERGE_THRESHOLD` |
+| **Issue creator** | Unassigned `help-wanted` (not good first issue), merge count unknown | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ASSIGN_MERGE_COUNT_UNKNOWN` |
+| **Issue creator** | Unassigned `help-wanted` (not good first issue), at or above the merge threshold | `/assign` command | No | Yes | Yes | As for a good first issue: limit, progress gate, then `BOT_MESSAGE_ASSIGN_SUCCESS` |
 | **Issue creator** | Unassigned `help-wanted` + good first issue, under limit | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ASSIGN_SUCCESS` |
 | **Issue creator** | Unassigned `help-wanted` + good first issue, at limit | `/assign` command | No | Yes | Yes | Dynamic at-limit message |
 | **Issue creator** | Unassigned `help-wanted` + good first issue, one assigned issue without a PR in review | `/assign` command | No | Yes | Yes | Dynamic no-PR message naming that issue |
@@ -35,7 +40,9 @@ Manages GitHub issue comments. Sends Slack notifications and GitHub bot replies.
 | **Other** | Private | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ISSUE_NOT_OPEN` |
 | **Other** | `help-wanted` assigned to commenter | `/assign` command | No | No | No | - (silent no-op) |
 | **Other** | `help-wanted` assigned to someone else | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ALREADY_ASSIGNED` |
-| **Other** | Unassigned `help-wanted` (not good first issue) | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ASSIGN_NOT_GOOD_FIRST_ISSUE` |
+| **Other** | Unassigned `help-wanted` (not good first issue), below the merge threshold | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ASSIGN_BELOW_MERGE_THRESHOLD` |
+| **Other** | Unassigned `help-wanted` (not good first issue), merge count unknown | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ASSIGN_MERGE_COUNT_UNKNOWN` |
+| **Other** | Unassigned `help-wanted` (not good first issue), at or above the merge threshold | `/assign` command | No | Yes | Yes | As for a good first issue: limit, progress gate, then `BOT_MESSAGE_ASSIGN_SUCCESS` |
 | **Other** | Unassigned `help-wanted` + good first issue, under limit | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ASSIGN_SUCCESS` |
 | **Other** | Unassigned `help-wanted` + good first issue, at limit | `/assign` command | No | Yes | Yes | Dynamic at-limit message |
 | **Other** | Unassigned `help-wanted` + good first issue, one assigned issue without a PR in review | `/assign` command | No | Yes | Yes | Dynamic no-PR message naming that issue |
@@ -45,6 +52,16 @@ Manages GitHub issue comments. Sends Slack notifications and GitHub bot replies.
 
 **`/assign` command** applies to all external contributors (close contributors, issue creators). Detected when the comment contains `/assign` as a standalone word (`/assign me` matches, `/assignee` does not). All `/assign` Slack activity goes to `#support-dev-notifications` only.
 
+**`/assign` label states:**
+
+| Issue has | Who can self-assign | Guidance comment |
+|---|---|---|
+| `good first issue` | anyone | `BOT_MESSAGE_GOOD_FIRST_ISSUE_GUIDANCE` |
+| `help wanted` only | contributors with `MIN_MERGED_PULL_REQUESTS` (3) or more merged pull requests | `BOT_MESSAGE_HELP_WANTED_GUIDANCE` |
+| neither | nobody | none |
+
+The merge count is one search for public merged pull requests the contributor authored anywhere in the organization. Search answers 422 for private activity or a login that no longer resolves; that count is unknown, and the decline quotes no count and offers manual assignment. Any other search failure declines with `BOT_MESSAGE_ASSIGN_CHECK_FAILED`. The threshold check runs after the already-assigned check and before the limit.
+
 **`/assign` cross-repo limit:** Contributors can have up to 2 assigned issues across all community repos (`COMMUNITY_REPOS`). Issues unassigned within the last 7 days count toward the limit (`currentAssignments + recentUnassignments >= MAX_ASSIGNED_ISSUES`).
 
 **`/assign` progress gate:** A contributor holding one issue gets a second only when one of their own open pull requests that is in review links that issue as closing (closing keyword or Development sidebar). A contributor waiting on review feedback can take another issue meanwhile. A draft does not count, nor does a bare mention or a closed pull request. The decline names the issue waiting for a pull request and says that dropping it starts the cooldown. If the assigned issue or pull request lookup fails, the bot declines and asks the contributor to try again. Assignment by a maintainer is not gated.
@@ -53,9 +70,11 @@ In `scripts/constants.js` set:
 - `BOT_MESSAGE_ISSUE_NOT_OPEN`: _Issue not open for contribution_ message text
 - `BOT_MESSAGE_ALREADY_ASSIGNED`: _Issue already assigned_ message text
 - `BOT_MESSAGE_ASSIGN_SUCCESS`: Assignment confirmation message
-- `BOT_MESSAGE_ASSIGN_CHECK_FAILED`: Decline when the assigned issue or pull request lookup fails
-- `BOT_MESSAGE_ASSIGN_NOT_GOOD_FIRST_ISSUE`: Decline message for non-good-first-issue issues
+- `BOT_MESSAGE_ASSIGN_CHECK_FAILED`: Decline when the assigned issue, pull request or merged pull request count lookup fails
+- `BOT_MESSAGE_ASSIGN_BELOW_MERGE_THRESHOLD`: Decline on a `help wanted` issue below the merge threshold, naming the threshold and the count
+- `BOT_MESSAGE_ASSIGN_MERGE_COUNT_UNKNOWN`: Decline when the merge count is unknown, offering manual assignment
 - `BOT_MESSAGE_KEYWORD_GOOD_FIRST_ISSUE`: Keyword reply with `/assign` guidance
+- `BOT_MESSAGE_KEYWORD_HELP_WANTED`: Keyword reply on a `help wanted` issue below the merge threshold, or with an unknown count
 
 [assign-keywords]: https://github.com/learningequality/.github/blob/main/scripts/constants.js#L51
 
@@ -63,13 +82,14 @@ In `scripts/constants.js` set:
 
 Posts a guidance comment when the `good first issue` or `help wanted` label is applied to an issue. Explains the `/assign` command, issue limits, cooldown, and links to contributing guidelines.
 
-- Only posts if the issue has both labels
+- Posts `BOT_MESSAGE_GOOD_FIRST_ISSUE_GUIDANCE` when the issue has `good first issue`, and `BOT_MESSAGE_HELP_WANTED_GUIDANCE` when it has `help wanted` alone
 - Adds `help wanted` to a `good first issue` that lacks it; that label event then posts the comment and updates the header
 - Deletes any previous guidance comment from the bot before posting a new one
 - Identified by the `<!-- ASSIGN_GUIDANCE -->` HTML comment marker
 
 In `scripts/constants.js` set:
-- `BOT_MESSAGE_GOOD_FIRST_ISSUE_GUIDANCE`: Guidance message text
+- `BOT_MESSAGE_GOOD_FIRST_ISSUE_GUIDANCE`: Guidance message text for a `good first issue`
+- `BOT_MESSAGE_HELP_WANTED_GUIDANCE`: Guidance message text for `help wanted` alone
 
 # `contributor-pr-reply`
 
