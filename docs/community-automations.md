@@ -22,18 +22,24 @@ Manages GitHub issue comments. Sends Slack notifications and GitHub bot replies.
 | **Close contributor** | Unassigned `help-wanted` (not good first issue) | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ASSIGN_NOT_GOOD_FIRST_ISSUE` |
 | **Close contributor** | Unassigned `help-wanted` + good first issue, under limit | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ASSIGN_SUCCESS` |
 | **Close contributor** | Unassigned `help-wanted` + good first issue, at limit | `/assign` command | No | Yes | Yes | Dynamic at-limit message |
+| **Close contributor** | Unassigned `help-wanted` + good first issue, one assigned issue without a PR in review | `/assign` command | No | Yes | Yes | Dynamic no-PR message naming that issue |
+| **Close contributor** | Unassigned `help-wanted` + good first issue, assigned issue or PR lookup fails | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ASSIGN_CHECK_FAILED` |
 | **Issue creator** | Private | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ISSUE_NOT_OPEN` |
 | **Issue creator** | `help-wanted` assigned to commenter | `/assign` command | No | No | No | - (silent no-op) |
 | **Issue creator** | `help-wanted` assigned to someone else | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ALREADY_ASSIGNED` |
 | **Issue creator** | Unassigned `help-wanted` (not good first issue) | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ASSIGN_NOT_GOOD_FIRST_ISSUE` |
 | **Issue creator** | Unassigned `help-wanted` + good first issue, under limit | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ASSIGN_SUCCESS` |
 | **Issue creator** | Unassigned `help-wanted` + good first issue, at limit | `/assign` command | No | Yes | Yes | Dynamic at-limit message |
+| **Issue creator** | Unassigned `help-wanted` + good first issue, one assigned issue without a PR in review | `/assign` command | No | Yes | Yes | Dynamic no-PR message naming that issue |
+| **Issue creator** | Unassigned `help-wanted` + good first issue, assigned issue or PR lookup fails | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ASSIGN_CHECK_FAILED` |
 | **Other** | Private | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ISSUE_NOT_OPEN` |
 | **Other** | `help-wanted` assigned to commenter | `/assign` command | No | No | No | - (silent no-op) |
 | **Other** | `help-wanted` assigned to someone else | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ALREADY_ASSIGNED` |
 | **Other** | Unassigned `help-wanted` (not good first issue) | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ASSIGN_NOT_GOOD_FIRST_ISSUE` |
 | **Other** | Unassigned `help-wanted` + good first issue, under limit | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ASSIGN_SUCCESS` |
 | **Other** | Unassigned `help-wanted` + good first issue, at limit | `/assign` command | No | Yes | Yes | Dynamic at-limit message |
+| **Other** | Unassigned `help-wanted` + good first issue, one assigned issue without a PR in review | `/assign` command | No | Yes | Yes | Dynamic no-PR message naming that issue |
+| **Other** | Unassigned `help-wanted` + good first issue, assigned issue or PR lookup fails | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ASSIGN_CHECK_FAILED` |
 
 `*` There is an additional optimization that prevents more than one bot message per hour to not overwhelm issue comment section
 
@@ -41,10 +47,13 @@ Manages GitHub issue comments. Sends Slack notifications and GitHub bot replies.
 
 **`/assign` cross-repo limit:** Contributors can have up to 2 assigned issues across all community repos (`COMMUNITY_REPOS`). Issues unassigned within the last 7 days count toward the limit (`currentAssignments + recentUnassignments >= MAX_ASSIGNED_ISSUES`).
 
+**`/assign` progress gate:** A contributor holding one issue gets a second only when one of their own open pull requests that is in review links that issue as closing (closing keyword or Development sidebar). A contributor waiting on review feedback can take another issue meanwhile. A draft does not count, nor does a bare mention or a closed pull request. The decline names the issue waiting for a pull request and says that dropping it starts the cooldown. If the assigned issue or pull request lookup fails, the bot declines and asks the contributor to try again. Assignment by a maintainer is not gated.
+
 In `scripts/constants.js` set:
 - `BOT_MESSAGE_ISSUE_NOT_OPEN`: _Issue not open for contribution_ message text
 - `BOT_MESSAGE_ALREADY_ASSIGNED`: _Issue already assigned_ message text
 - `BOT_MESSAGE_ASSIGN_SUCCESS`: Assignment confirmation message
+- `BOT_MESSAGE_ASSIGN_CHECK_FAILED`: Decline when the assigned issue or pull request lookup fails
 - `BOT_MESSAGE_ASSIGN_NOT_GOOD_FIRST_ISSUE`: Decline message for non-good-first-issue issues
 - `BOT_MESSAGE_KEYWORD_GOOD_FIRST_ISSUE`: Keyword reply with `/assign` guidance
 

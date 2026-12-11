@@ -123,7 +123,8 @@ const BOT_MESSAGE_GOOD_FIRST_ISSUE_GUIDANCE =
   `**self-assignment**. Here's how to get started:\n\n` +
   `- **Comment \`/assign\` to assign yourself** to this issue\n` +
   `- You can have up to **${MAX_ASSIGNED_ISSUES} issues** assigned ` +
-  `at a time across all community repos\n` +
+  `at a time across all community repos, as long as one of them ` +
+  `has a pull request in review\n` +
   `- Dropping an issue has a **${ASSIGN_COOLDOWN_DAYS}-day cooldown** ` +
   `before the slot opens up\n` +
   `- **Link your pull request** to this issue when you submit it` +
@@ -137,9 +138,15 @@ const BOT_MESSAGE_ASSIGN_SUCCESS =
   `- **Read the issue description** carefully and make sure ` +
   `you understand the requirements\n` +
   `- **Link your pull request** to this issue when you submit it\n` +
-  `- If you can no longer work on this, **unassign yourself** ` +
+  `- If you can no longer work on this, **ask to be unassigned** ` +
   `so others can pick it up\n\n` +
   `Good luck! 😊${GSOC_NOTE}`;
+
+const BOT_MESSAGE_ASSIGN_CHECK_FAILED =
+  `Hi! 👋\n\n` +
+  `We couldn't check your current assignments and pull requests, ` +
+  `so **we haven't assigned you to this issue.** ` +
+  `Please comment \`/assign\` again in a few minutes. 😊${GSOC_NOTE}`;
 
 const BOT_MESSAGE_ASSIGN_NOT_GOOD_FIRST_ISSUE =
   `Hi! 👋\n\n` +
@@ -258,6 +265,7 @@ module.exports = {
   BOT_MESSAGE_ALREADY_ASSIGNED,
   BOT_MESSAGE_GOOD_FIRST_ISSUE_GUIDANCE,
   BOT_MESSAGE_ASSIGN_SUCCESS,
+  BOT_MESSAGE_ASSIGN_CHECK_FAILED,
   BOT_MESSAGE_ASSIGN_NOT_GOOD_FIRST_ISSUE,
   BOT_MESSAGE_KEYWORD_GOOD_FIRST_ISSUE,
   BOT_MESSAGE_PULL_REQUEST,
