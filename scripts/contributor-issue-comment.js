@@ -60,7 +60,7 @@ function formatNoPullRequestMessage(pendingIssue) {
     `Open a pull request that links it with a closing keyword, ` +
     `such as \`Closes #${pendingIssue.number}\`, and mark it ready for review. ` +
     `Then comment \`/assign\` here again.\n\n` +
-    `If you no longer plan to work on it, unassign yourself so others can pick it up, ` +
+    `If you no longer plan to work on it, ask to be unassigned so others can pick it up, ` +
     `but dropping it starts a **${ASSIGN_COOLDOWN_DAYS}-day cooldown** ` +
     `before its slot opens up. 😊${GSOC_NOTE}`
   );

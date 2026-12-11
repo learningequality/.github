@@ -138,7 +138,7 @@ const BOT_MESSAGE_ASSIGN_SUCCESS =
   `- **Read the issue description** carefully and make sure ` +
   `you understand the requirements\n` +
   `- **Link your pull request** to this issue when you submit it\n` +
-  `- If you can no longer work on this, **unassign yourself** ` +
+  `- If you can no longer work on this, **ask to be unassigned** ` +
   `so others can pick it up\n\n` +
   `Good luck! 😊${GSOC_NOTE}`;
 
