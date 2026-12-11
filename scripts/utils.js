@@ -401,9 +401,10 @@ async function addClosingIssueReference(issueId, pullRequestId, github) {
 }
 
 /**
- * Fetches issues assigned to an assignee in given repositories.
+ * Fetches issues assigned to an assignee in given repositories. A repository that fails
+ * is skipped, unless strict is set: then the result is null.
  */
-async function getIssues(assignee, state, owner, repos, github, core) {
+async function getIssues(assignee, state, owner, repos, github, core, { strict = false } = {}) {
   const promises = repos.map(repo =>
     github
       .paginate(github.rest.issues.listForRepo, {
@@ -415,12 +416,12 @@ async function getIssues(assignee, state, owner, repos, github, core) {
       .then(issues => issues.filter(issue => !issue.pull_request))
       .catch(error => {
         core.warning(`Failed to fetch issues from ${repo}: ${error.message}`);
-        return [];
+        return strict ? null : [];
       }),
   );
 
   const results = await Promise.all(promises);
-  return results.flat();
+  return results.includes(null) ? null : results.flat();
 }
 
 /**

@@ -142,9 +142,9 @@ const BOT_MESSAGE_ASSIGN_SUCCESS =
   `so others can pick it up\n\n` +
   `Good luck! 😊${GSOC_NOTE}`;
 
-const BOT_MESSAGE_ASSIGN_PR_CHECK_FAILED =
+const BOT_MESSAGE_ASSIGN_CHECK_FAILED =
   `Hi! 👋\n\n` +
-  `We couldn't check whether your assigned issue has a pull request in review, ` +
+  `We couldn't check your current assignments and pull requests, ` +
   `so **we haven't assigned you to this issue.** ` +
   `Please comment \`/assign\` again in a few minutes. 😊${GSOC_NOTE}`;
 
@@ -265,7 +265,7 @@ module.exports = {
   BOT_MESSAGE_ALREADY_ASSIGNED,
   BOT_MESSAGE_GOOD_FIRST_ISSUE_GUIDANCE,
   BOT_MESSAGE_ASSIGN_SUCCESS,
-  BOT_MESSAGE_ASSIGN_PR_CHECK_FAILED,
+  BOT_MESSAGE_ASSIGN_CHECK_FAILED,
   BOT_MESSAGE_ASSIGN_NOT_GOOD_FIRST_ISSUE,
   BOT_MESSAGE_KEYWORD_GOOD_FIRST_ISSUE,
   BOT_MESSAGE_PULL_REQUEST,

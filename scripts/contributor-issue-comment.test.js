@@ -7,7 +7,7 @@ const {
   ISSUE_LABEL_GOOD_FIRST_ISSUE,
   ASSIGN_COOLDOWN_DAYS,
   BOT_MESSAGE_ASSIGN_SUCCESS,
-  BOT_MESSAGE_ASSIGN_PR_CHECK_FAILED,
+  BOT_MESSAGE_ASSIGN_CHECK_FAILED,
   COMMUNITY_REPOS,
 } = require('./constants');
 
@@ -57,15 +57,17 @@ function fakeCore() {
 
 /**
  * assigned: issues assigned to the author, as { number, repo }.
- * pullRequests: the author's open pull requests, as { number, repo, closes, draft },
- *   where closes lists the issue URLs GitHub records as closing references.
+ * pullRequests: the author's pull requests, as { number, repo, closes, draft, state },
+ *   where closes lists the issue URLs GitHub records as closing references and state
+ *   defaults to 'open'.
  * unassigned: issues the author dropped inside the cooldown, as { number, repo }.
- * failPullRequests / failLinks: make those lookups raise.
+ * failIssues / failPullRequests / failLinks: make those lookups raise.
  */
 function fakeGithub({
   assigned = [],
   pullRequests = [],
   unassigned = [],
+  failIssues = false,
   failPullRequests = false,
   failLinks = false,
 } = {}) {
@@ -97,10 +99,14 @@ function fakeGithub({
       issues: {
         listLabelsOnIssue: async () =>
           [ISSUE_LABEL_HELP_WANTED, ISSUE_LABEL_GOOD_FIRST_ISSUE].map(name => ({ name })),
-        listForRepo: async ({ repo }) =>
-          assigned
+        listForRepo: async ({ repo }) => {
+          if (failIssues) {
+            throw new Error('REST unavailable');
+          }
+          return assigned
             .filter(issue => issue.repo === repo)
-            .map(issue => ({ number: issue.number, html_url: issueUrl(issue.number, repo) })),
+            .map(issue => ({ number: issue.number, html_url: issueUrl(issue.number, repo) }));
+        },
         listEventsForTimeline: async ({ repo, issue_number }) =>
           unassigned
             .filter(issue => issue.repo === repo && issue.number === issue_number)
@@ -124,12 +130,13 @@ function fakeGithub({
             .map(issue => ({ number: issue.number, html_url: issueUrl(issue.number, issue.repo) })),
       },
       pulls: {
-        list: async ({ repo }) => {
+        list: async ({ repo, state }) => {
           if (failPullRequests) {
             throw new Error('REST unavailable');
           }
           return pullRequests
             .filter(pr => pr.repo === repo)
+            .filter(pr => state === 'all' || (pr.state || 'open') === state)
             .map(pr => ({
               number: pr.number,
               draft: Boolean(pr.draft),
@@ -217,8 +224,10 @@ test('a contributor whose one issue has no pull request in review is declined', 
 });
 
 test('a closed pull request does not count', async () => {
-  // pulls.list is asked for open pull requests only, so a closed one never comes back.
-  const github = fakeGithub({ assigned: [{ number: 7, repo: REPO }], pullRequests: [] });
+  const github = fakeGithub({
+    assigned: [{ number: 7, repo: REPO }],
+    pullRequests: [{ number: 70, repo: REPO, state: 'closed', closes: [issueUrl(7)] }],
+  });
   await assign(github);
 
   assert.deepEqual(github.calls.assigned, []);
@@ -289,7 +298,7 @@ test('a failed pull request lookup declines and asks to try again', async () => 
   const core = await assign(github);
 
   assert.deepEqual(github.calls.assigned, []);
-  assert.equal(github.calls.comments[0].body, BOT_MESSAGE_ASSIGN_PR_CHECK_FAILED);
+  assert.equal(github.calls.comments[0].body, BOT_MESSAGE_ASSIGN_CHECK_FAILED);
   assert.match(core.outputs.support_dev_notifications_bot, /pull request check failed/);
   assert.ok(core.warnings.length > 0);
 });
@@ -303,5 +312,14 @@ test('a failed linked issue lookup declines and asks to try again', async () => 
   await assign(github);
 
   assert.deepEqual(github.calls.assigned, []);
-  assert.equal(github.calls.comments[0].body, BOT_MESSAGE_ASSIGN_PR_CHECK_FAILED);
+  assert.equal(github.calls.comments[0].body, BOT_MESSAGE_ASSIGN_CHECK_FAILED);
+});
+
+test('a failed assigned issue lookup declines and asks to try again', async () => {
+  const github = fakeGithub({ failIssues: true });
+  const core = await assign(github);
+
+  assert.deepEqual(github.calls.assigned, []);
+  assert.equal(github.calls.comments[0].body, BOT_MESSAGE_ASSIGN_CHECK_FAILED);
+  assert.match(core.outputs.support_dev_notifications_bot, /assignment check failed/);
 });
