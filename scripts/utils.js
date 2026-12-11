@@ -267,7 +267,10 @@ async function removeLabel(name, owner, repo, issueNumber, github, core) {
  * GitHub records a link from a closing keyword in the description, or from the
  * Development sidebar. A bare '#123' is not one.
  */
-async function getLinkedIssues(prNumber, { github, context, core }) {
+async function getLinkedIssues(
+  prNumber,
+  { github, context, core, owner = context.repo.owner, repo = context.repo.repo },
+) {
   const query = `
     query ($owner: String!, $repo: String!, $number: Int!) {
       repository(owner: $owner, name: $repo) {
@@ -289,8 +292,8 @@ async function getLinkedIssues(prNumber, { github, context, core }) {
 
   try {
     const { repository } = await github.graphql(query, {
-      owner: context.repo.owner,
-      repo: context.repo.repo,
+      owner,
+      repo,
       number: prNumber,
     });
     const nodes = repository?.pullRequest?.closingIssuesReferences?.nodes || [];
@@ -300,7 +303,7 @@ async function getLinkedIssues(prNumber, { github, context, core }) {
       assignees: (issue.assignees?.nodes || []).map(assignee => assignee.login),
     }));
   } catch (error) {
-    core.warning(`Failed to fetch linked issues for #${prNumber}: ${error.message}`);
+    core.warning(`Failed to fetch linked issues for ${repo}#${prNumber}: ${error.message}`);
     return null;
   }
 }
@@ -421,9 +424,10 @@ async function getIssues(assignee, state, owner, repos, github, core) {
 }
 
 /**
- * Fetches pull requests by an author in given repositories.
+ * Fetches pull requests by an author in given repositories. A repository that fails
+ * is skipped, unless strict is set: then the result is null.
  */
-async function getPullRequests(author, state, owner, repos, github, core) {
+async function getPullRequests(author, state, owner, repos, github, core, { strict = false } = {}) {
   const promises = repos.map(repo =>
     github
       .paginate(github.rest.pulls.list, {
@@ -434,12 +438,12 @@ async function getPullRequests(author, state, owner, repos, github, core) {
       .then(prs => prs.filter(pr => pr.user.login === author))
       .catch(error => {
         core.warning(`Failed to fetch pull requests from ${repo}: ${error.message}`);
-        return [];
+        return strict ? null : [];
       }),
   );
 
   const results = await Promise.all(promises);
-  return results.flat();
+  return results.includes(null) ? null : results.flat();
 }
 
 /**
