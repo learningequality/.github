@@ -197,8 +197,9 @@ async function hasRecentBotComment(
 
 /**
  * Fetches all label names for an issue. Returns an array of lowercase label strings.
+ * A failed lookup gives an empty array, unless strict is set: then the result is null.
  */
-async function getLabels(owner, repo, issueNumber, github, core) {
+async function getLabels(owner, repo, issueNumber, github, core, { strict = false } = {}) {
   try {
     const allLabels = await github.paginate(github.rest.issues.listLabelsOnIssue, {
       owner,
@@ -208,7 +209,7 @@ async function getLabels(owner, repo, issueNumber, github, core) {
     return allLabels.map(label => label.name.toLowerCase());
   } catch (error) {
     core.warning(`Failed to fetch labels on issue #${issueNumber}: ${error.message}`);
-    return [];
+    return strict ? null : [];
   }
 }
 

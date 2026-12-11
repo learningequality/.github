@@ -16,8 +16,13 @@ module.exports = async ({ github, context, core }) => {
     const repo = context.repo.repo;
     const issueNumber = context.payload.issue.number;
 
-    // The issue's labels now, not the event's: a run can start after a later label event
-    const labelNames = await getLabels(owner, repo, issueNumber, github, core);
+    // The issue's labels now, not the event's: a run can start after a later label event.
+    // If they cannot be read, the event's labels are the best available.
+    const currentLabels = await getLabels(owner, repo, issueNumber, github, core, {
+      strict: true,
+    });
+    const labelNames =
+      currentLabels ?? (context.payload.issue.labels || []).map(l => l.name.toLowerCase());
     const isHelpWanted = labelNames.includes(ISSUE_LABEL_HELP_WANTED);
     const isGoodFirstIssue = labelNames.includes(ISSUE_LABEL_GOOD_FIRST_ISSUE);
 

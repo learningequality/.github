@@ -12,7 +12,7 @@ const {
   BOT_MESSAGE_HELP_WANTED_GUIDANCE,
 } = require('./constants');
 
-// labels: the issue's labels now, which can differ from the triggering event's.
+// labels: the issue's labels now, or null to make the lookup fail.
 // existing: the issue's current comments, as { id, login, body }.
 function fakeGithub(labels, existing = []) {
   const calls = { addLabels: [], comments: [], deleted: [] };
@@ -21,7 +21,12 @@ function fakeGithub(labels, existing = []) {
     paginate: async (fn, params) => fn(params),
     rest: {
       issues: {
-        listLabelsOnIssue: async () => labels.map(name => ({ name })),
+        listLabelsOnIssue: async () => {
+          if (labels === null) {
+            throw new Error('Server Error');
+          }
+          return labels.map(name => ({ name }));
+        },
         listComments: async () =>
           existing.map(c => ({ id: c.id, user: { login: c.login }, body: c.body })),
         deleteComment: async ({ comment_id }) => {
@@ -106,7 +111,6 @@ test('adding good first issue replaces the help wanted guidance', async () => {
 });
 
 test('a run for an older label event posts guidance for the current labels', async () => {
-  // The help wanted run can start after good first issue was added too.
   const github = fakeGithub([ISSUE_LABEL_HELP_WANTED, ISSUE_LABEL_GOOD_FIRST_ISSUE]);
   await goodFirstIssueComment({
     github,
@@ -123,4 +127,15 @@ test('an issue with neither label gets no guidance', async () => {
 
   assert.deepEqual(github.calls.addLabels, []);
   assert.deepEqual(github.calls.comments, []);
+});
+
+test('a failed label lookup falls back to the event labels', async () => {
+  const github = fakeGithub(null);
+  await goodFirstIssueComment({
+    github,
+    context: fakeContext([ISSUE_LABEL_HELP_WANTED]),
+    core,
+  });
+
+  assert.deepEqual(github.calls.comments, [BOT_MESSAGE_HELP_WANTED_GUIDANCE]);
 });
