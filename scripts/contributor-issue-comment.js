@@ -7,13 +7,16 @@ const {
   ISSUE_LABEL_GOOD_FIRST_ISSUE,
   MAX_ASSIGNED_ISSUES,
   ASSIGN_COOLDOWN_DAYS,
+  MIN_MERGED_PULL_REQUESTS,
   GSOC_NOTE,
   BOT_MESSAGE_ISSUE_NOT_OPEN,
   BOT_MESSAGE_ALREADY_ASSIGNED,
   BOT_MESSAGE_ASSIGN_SUCCESS,
   BOT_MESSAGE_ASSIGN_CHECK_FAILED,
-  BOT_MESSAGE_ASSIGN_NOT_GOOD_FIRST_ISSUE,
+  BOT_MESSAGE_ASSIGN_BELOW_MERGE_THRESHOLD,
+  BOT_MESSAGE_ASSIGN_MERGE_COUNT_UNKNOWN,
   BOT_MESSAGE_KEYWORD_GOOD_FIRST_ISSUE,
+  BOT_MESSAGE_KEYWORD_HELP_WANTED,
   COMMUNITY_REPOS,
 } = require('./constants');
 const {
@@ -25,8 +28,13 @@ const {
   getIssues,
   getPullRequests,
   getLinkedIssues,
+  getMergedPullRequestCount,
   getRecentUnassignments,
 } = require('./utils');
+
+// Stands in for the reply to a request on a help wanted issue, which depends on the
+// commenter's merged pull request count.
+const HELP_WANTED_KEYWORD_REPLY = Symbol('help wanted keyword reply');
 
 // Format information about author's assigned open issues
 // as '(Issues #1 #2 | PRs #3)' and PRs for Slack message
@@ -186,14 +194,36 @@ async function handleAssignCommand({
     return;
   }
 
+  // Without good first issue, self-assignment needs enough merged pull requests
   if (!isGoodFirstIssue) {
-    await sendAssignReplyAndNotify(
-      issueNumber,
-      BOT_MESSAGE_ASSIGN_NOT_GOOD_FIRST_ISSUE,
-      '/assign rejected - not good first issue',
-      ctx,
-    );
-    return;
+    const merged = await getMergedPullRequestCount(commentAuthor, owner, { github, core });
+    if (merged.status === 'failed') {
+      await sendAssignReplyAndNotify(
+        issueNumber,
+        BOT_MESSAGE_ASSIGN_CHECK_FAILED,
+        '/assign rejected - merge count check failed',
+        ctx,
+      );
+      return;
+    }
+    if (merged.status === 'unknown') {
+      await sendAssignReplyAndNotify(
+        issueNumber,
+        BOT_MESSAGE_ASSIGN_MERGE_COUNT_UNKNOWN,
+        '/assign rejected - merge count unknown',
+        ctx,
+      );
+      return;
+    }
+    if (merged.count < MIN_MERGED_PULL_REQUESTS) {
+      await sendAssignReplyAndNotify(
+        issueNumber,
+        BOT_MESSAGE_ASSIGN_BELOW_MERGE_THRESHOLD(merged.count),
+        '/assign rejected - below merge threshold',
+        ctx,
+      );
+      return;
+    }
   }
 
   // --- Limit check and assignment ---
@@ -310,7 +340,23 @@ function shouldSendBotReply(
     return [true, BOT_MESSAGE_KEYWORD_GOOD_FIRST_ISSUE];
   }
 
+  // Keyword on unassigned help wanted → reply by merged pull request count
+  if (isHelpWanted && isUnassigned && isAssignmentRequest) {
+    return [true, HELP_WANTED_KEYWORD_REPLY];
+  }
+
   return [false, null];
+}
+
+async function helpWantedKeywordReply(commentAuthor, owner, { github, core }) {
+  const merged = await getMergedPullRequestCount(commentAuthor, owner, { github, core });
+  if (merged.status !== 'counted') {
+    return BOT_MESSAGE_KEYWORD_HELP_WANTED(null);
+  }
+  if (merged.count >= MIN_MERGED_PULL_REQUESTS) {
+    return BOT_MESSAGE_KEYWORD_GOOD_FIRST_ISSUE;
+  }
+  return BOT_MESSAGE_KEYWORD_HELP_WANTED(merged.count);
 }
 
 function shouldContactSupport(
@@ -383,7 +429,7 @@ module.exports = async ({ github, context, core }) => {
     }
 
     const isUnassigned = issueAssignees.length === 0;
-    const [shouldPostBot, botMessage] = shouldSendBotReply(
+    const [shouldPostBot, reply] = shouldSendBotReply(
       issueCreator,
       commentAuthor,
       commentAuthorIsCloseContributor,
@@ -394,6 +440,10 @@ module.exports = async ({ github, context, core }) => {
       isUnassigned,
     );
     if (shouldPostBot) {
+      const botMessage =
+        reply === HELP_WANTED_KEYWORD_REPLY
+          ? await helpWantedKeywordReply(commentAuthor, owner, { github, core })
+          : reply;
       // post bot reply only when there are no same bot comments
       // in the past hour to prevent overwhelming issue comment section
       const skipBot = await hasRecentBotComment(issueNumber, LE_BOT_USERNAME, botMessage, 3600000, {

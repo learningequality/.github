@@ -87,6 +87,9 @@ const ISSUE_LABEL_HELP_WANTED = 'help wanted';
 const ISSUE_LABEL_GOOD_FIRST_ISSUE = 'good first issue';
 const MAX_ASSIGNED_ISSUES = 2;
 const ASSIGN_COOLDOWN_DAYS = 7;
+// Merged pull requests anywhere in the organization a contributor needs to self-assign
+// an issue labelled 'help wanted' without 'good first issue'.
+const MIN_MERGED_PULL_REQUESTS = 3;
 const ASSIGN_GUIDANCE_MARKER = '<!-- ASSIGN_GUIDANCE -->';
 const LABEL_COMMUNITY_REVIEW = 'community-review';
 const LABEL_COMMUNITY_ISSUE_REVIEW = 'community-issue-review';
@@ -116,12 +119,11 @@ const BOT_MESSAGE_ISSUE_NOT_OPEN = `Hi! 👋 \n\n Thanks so much for your intere
 
 const BOT_MESSAGE_ALREADY_ASSIGNED = `Hi! 👋 \n\n Thanks so much for your interest! **This issue is already assigned. Visit [Contributing guidelines](https://learningequality.org/contributing-to-our-open-code-base) to learn about the contributing process and how to find suitable issues. If there are no unassigned 'help wanted' issues available, please wait until new ones are added.** \n\n We really appreciate your willingness to help. 😊${GSOC_NOTE}`;
 
-const BOT_MESSAGE_GOOD_FIRST_ISSUE_GUIDANCE =
-  `${ASSIGN_GUIDANCE_MARKER}\n\n` +
-  `Hi! 👋\n\n` +
-  `This issue is available for contribution and supports ` +
-  `**self-assignment**. Here's how to get started:\n\n` +
-  `- **Comment \`/assign\` to assign yourself** to this issue\n` +
+const GOOD_FIRST_ISSUES_URL =
+  'https://github.com/issues?q=is%3Aopen+is%3Aissue+org%3Alearningequality' +
+  '+label%3A%22good+first+issue%22+no%3Aassignee';
+
+const ASSIGN_RULES_AND_GUIDELINES =
   `- You can have up to **${MAX_ASSIGNED_ISSUES} issues** assigned ` +
   `at a time across all community repos, as long as one of them ` +
   `has a pull request in review\n` +
@@ -131,6 +133,24 @@ const BOT_MESSAGE_GOOD_FIRST_ISSUE_GUIDANCE =
   `\n\n📖 **Read the [Contributing guidelines]` +
   `(https://learningequality.org/contributing-to-our-open-code-base/)` +
   ` before starting.**${GSOC_NOTE}`;
+
+const BOT_MESSAGE_GOOD_FIRST_ISSUE_GUIDANCE =
+  `${ASSIGN_GUIDANCE_MARKER}\n\n` +
+  `Hi! 👋\n\n` +
+  `This issue is available for contribution and supports ` +
+  `**self-assignment**. Here's how to get started:\n\n` +
+  `- **Comment \`/assign\` to assign yourself** to this issue\n` +
+  ASSIGN_RULES_AND_GUIDELINES;
+
+const BOT_MESSAGE_HELP_WANTED_GUIDANCE =
+  `${ASSIGN_GUIDANCE_MARKER}\n\n` +
+  `Hi! 👋\n\n` +
+  `This issue is available for contribution. Here's how to get started:\n\n` +
+  `- **With ${MIN_MERGED_PULL_REQUESTS} or more merged pull requests** in Learning Equality ` +
+  `repositories, **comment \`/assign\` to assign yourself**\n` +
+  `- Otherwise, **comment to say you'd like to work on it**, and a maintainer will follow up. ` +
+  `[Good first issues](${GOOD_FIRST_ISSUES_URL}) are open to self-assignment for everyone\n` +
+  ASSIGN_RULES_AND_GUIDELINES;
 
 const BOT_MESSAGE_ASSIGN_SUCCESS =
   `Hi! 👋\n\n` +
@@ -148,15 +168,30 @@ const BOT_MESSAGE_ASSIGN_CHECK_FAILED =
   `so **we haven't assigned you to this issue.** ` +
   `Please comment \`/assign\` again in a few minutes. 😊${GSOC_NOTE}`;
 
-const BOT_MESSAGE_ASSIGN_NOT_GOOD_FIRST_ISSUE =
+const MERGE_THRESHOLD =
+  `Self-assignment on this issue needs **${MIN_MERGED_PULL_REQUESTS} merged pull requests** ` +
+  `in Learning Equality repositories`;
+
+const BOT_MESSAGE_ASSIGN_BELOW_MERGE_THRESHOLD = count =>
   `Hi! 👋\n\n` +
-  `Self-assignment via \`/assign\` is only available for issues ` +
-  `labeled **\`good first issue\`**. This issue does not have ` +
-  `that label.\n\n` +
-  `Visit [Contributing guidelines]` +
-  `(https://learningequality.org/contributing-to-our-open-code-base/)` +
-  ` to learn about the contributing process and how to find ` +
-  `suitable issues. 😊${GSOC_NOTE}`;
+  `${MERGE_THRESHOLD}, and we can see **${count}** of yours. ` +
+  `**Comment to say you'd like to work on it**, and a maintainer will follow up.\n\n` +
+  `To build up merged pull requests, look for [good first issues](${GOOD_FIRST_ISSUES_URL}), ` +
+  `which anyone can self-assign. 😊${GSOC_NOTE}`;
+
+const BOT_MESSAGE_ASSIGN_MERGE_COUNT_UNKNOWN =
+  `Hi! 👋\n\n` +
+  `${MERGE_THRESHOLD}, but **we couldn't read your contribution history**, ` +
+  `so we haven't assigned you. **Comment to say you'd like to work on it**, ` +
+  `and a maintainer can assign it to you. 😊${GSOC_NOTE}`;
+
+// count is null when the merged pull request count could not be read.
+const BOT_MESSAGE_KEYWORD_HELP_WANTED = count =>
+  `Hi! 👋\n\n` +
+  `Thanks for your interest! **A maintainer will follow up on your request.**\n\n` +
+  (count === null ? '' : `${MERGE_THRESHOLD}, and we can see **${count}** of yours. `) +
+  `Meanwhile, [good first issues](${GOOD_FIRST_ISSUES_URL}) are open to ` +
+  `self-assignment for everyone. 😊${GSOC_NOTE}`;
 
 const BOT_MESSAGE_KEYWORD_GOOD_FIRST_ISSUE =
   `Hi! 👋\n\n` +
@@ -260,14 +295,18 @@ module.exports = {
   ISSUE_LABEL_GOOD_FIRST_ISSUE,
   MAX_ASSIGNED_ISSUES,
   ASSIGN_COOLDOWN_DAYS,
+  MIN_MERGED_PULL_REQUESTS,
   ASSIGN_GUIDANCE_MARKER,
   BOT_MESSAGE_ISSUE_NOT_OPEN,
   BOT_MESSAGE_ALREADY_ASSIGNED,
   BOT_MESSAGE_GOOD_FIRST_ISSUE_GUIDANCE,
+  BOT_MESSAGE_HELP_WANTED_GUIDANCE,
   BOT_MESSAGE_ASSIGN_SUCCESS,
   BOT_MESSAGE_ASSIGN_CHECK_FAILED,
-  BOT_MESSAGE_ASSIGN_NOT_GOOD_FIRST_ISSUE,
+  BOT_MESSAGE_ASSIGN_BELOW_MERGE_THRESHOLD,
+  BOT_MESSAGE_ASSIGN_MERGE_COUNT_UNKNOWN,
   BOT_MESSAGE_KEYWORD_GOOD_FIRST_ISSUE,
+  BOT_MESSAGE_KEYWORD_HELP_WANTED,
   BOT_MESSAGE_PULL_REQUEST,
   BOT_MESSAGE_LINK_ISSUE,
   BOT_MESSAGE_LINKED_ISSUE,
