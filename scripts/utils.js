@@ -455,7 +455,7 @@ async function getPullRequests(author, state, owner, repos, github, core, { stri
 async function getMergedPullRequestCount(author, owner, { github, core }) {
   try {
     const { data } = await github.rest.search.issuesAndPullRequests({
-      q: `org:${owner} is:pr is:merged author:${author}`,
+      q: `org:${owner} is:public is:pr is:merged author:${author}`,
       per_page: 1,
     });
     return { status: 'counted', count: data.total_count };

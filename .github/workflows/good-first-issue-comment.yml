@@ -11,6 +11,10 @@ on:
 jobs:
   good-first-issue-comment:
     runs-on: ubuntu-latest
+    # One run per issue at a time, so two label events cannot each delete before the other posts
+    concurrency:
+      group: good-first-issue-comment-${{ github.event.issue.number }}
+      cancel-in-progress: false
     steps:
       - name: Generate GitHub token
         id: generate-token

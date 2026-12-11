@@ -70,7 +70,7 @@ In `scripts/constants.js` set:
 - `BOT_MESSAGE_ISSUE_NOT_OPEN`: _Issue not open for contribution_ message text
 - `BOT_MESSAGE_ALREADY_ASSIGNED`: _Issue already assigned_ message text
 - `BOT_MESSAGE_ASSIGN_SUCCESS`: Assignment confirmation message
-- `BOT_MESSAGE_ASSIGN_CHECK_FAILED`: Decline when the assigned issue or pull request lookup fails
+- `BOT_MESSAGE_ASSIGN_CHECK_FAILED`: Decline when the assigned issue, pull request or merged pull request count lookup fails
 - `BOT_MESSAGE_ASSIGN_BELOW_MERGE_THRESHOLD`: Decline on a `help wanted` issue below the merge threshold, naming the threshold and the count
 - `BOT_MESSAGE_ASSIGN_MERGE_COUNT_UNKNOWN`: Decline when the merge count is unknown, offering manual assignment
 - `BOT_MESSAGE_KEYWORD_GOOD_FIRST_ISSUE`: Keyword reply with `/assign` guidance

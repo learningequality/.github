@@ -8,7 +8,7 @@ const {
   BOT_MESSAGE_GOOD_FIRST_ISSUE_GUIDANCE,
   BOT_MESSAGE_HELP_WANTED_GUIDANCE,
 } = require('./constants');
-const { sendBotMessage, deleteBotComments } = require('./utils');
+const { sendBotMessage, deleteBotComments, getLabels } = require('./utils');
 
 module.exports = async ({ github, context, core }) => {
   try {
@@ -16,7 +16,8 @@ module.exports = async ({ github, context, core }) => {
     const repo = context.repo.repo;
     const issueNumber = context.payload.issue.number;
 
-    const labelNames = (context.payload.issue.labels || []).map(l => l.name.toLowerCase());
+    // The issue's labels now, not the event's: a run can start after a later label event
+    const labelNames = await getLabels(owner, repo, issueNumber, github, core);
     const isHelpWanted = labelNames.includes(ISSUE_LABEL_HELP_WANTED);
     const isGoodFirstIssue = labelNames.includes(ISSUE_LABEL_GOOD_FIRST_ISSUE);
 

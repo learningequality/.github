@@ -32,10 +32,6 @@ const {
   getRecentUnassignments,
 } = require('./utils');
 
-// Stands in for the reply to a request on a help wanted issue, which depends on the
-// commenter's merged pull request count.
-const HELP_WANTED_KEYWORD_REPLY = Symbol('help wanted keyword reply');
-
 // Format information about author's assigned open issues
 // as '(Issues #1 #2 | PRs #3)' and PRs for Slack message
 function formatAuthorActivity(issues, pullRequests) {
@@ -309,7 +305,7 @@ async function handleAssignCommand({
   );
 }
 
-function shouldSendBotReply(
+async function shouldSendBotReply(
   issueCreator,
   commentAuthor,
   commentAuthorIsCloseContributor,
@@ -318,6 +314,7 @@ function shouldSendBotReply(
   isIssueAssignedToSomeoneElse,
   isGoodFirstIssue,
   isUnassigned,
+  { owner, github, core },
 ) {
   if (commentAuthorIsCloseContributor) {
     return [false, null];
@@ -342,7 +339,7 @@ function shouldSendBotReply(
 
   // Keyword on unassigned help wanted → reply by merged pull request count
   if (isHelpWanted && isUnassigned && isAssignmentRequest) {
-    return [true, HELP_WANTED_KEYWORD_REPLY];
+    return [true, await helpWantedKeywordReply(commentAuthor, owner, { github, core })];
   }
 
   return [false, null];
@@ -429,7 +426,7 @@ module.exports = async ({ github, context, core }) => {
     }
 
     const isUnassigned = issueAssignees.length === 0;
-    const [shouldPostBot, reply] = shouldSendBotReply(
+    const [shouldPostBot, botMessage] = await shouldSendBotReply(
       issueCreator,
       commentAuthor,
       commentAuthorIsCloseContributor,
@@ -438,12 +435,9 @@ module.exports = async ({ github, context, core }) => {
       isIssueAssignedToSomeoneElse,
       isGoodFirstIssue,
       isUnassigned,
+      { owner, github, core },
     );
     if (shouldPostBot) {
-      const botMessage =
-        reply === HELP_WANTED_KEYWORD_REPLY
-          ? await helpWantedKeywordReply(commentAuthor, owner, { github, core })
-          : reply;
       // post bot reply only when there are no same bot comments
       // in the past hour to prevent overwhelming issue comment section
       const skipBot = await hasRecentBotComment(issueNumber, LE_BOT_USERNAME, botMessage, 3600000, {

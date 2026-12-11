@@ -2,7 +2,6 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const contributorIssueComment = require('./contributor-issue-comment');
-const constants = require('./constants');
 const {
   ISSUE_LABEL_HELP_WANTED,
   ISSUE_LABEL_GOOD_FIRST_ISSUE,
@@ -365,7 +364,9 @@ test('a help wanted issue is self-assigned at the merge threshold', async () => 
   await assign(github);
 
   assert.deepEqual(github.calls.assigned, [AUTHOR]);
-  assert.deepEqual(github.calls.mergedQueries, [`org:${OWNER} is:pr is:merged author:${AUTHOR}`]);
+  assert.deepEqual(github.calls.mergedQueries, [
+    `org:${OWNER} is:public is:pr is:merged author:${AUTHOR}`,
+  ]);
 });
 
 for (const merged of [0, 2]) {
@@ -387,9 +388,10 @@ test('a help wanted issue declines with no count when activity is private', asyn
   const core = await assign(github);
 
   assert.deepEqual(github.calls.assigned, []);
-  assert.equal(github.calls.comments[0].body, BOT_MESSAGE_ASSIGN_MERGE_COUNT_UNKNOWN);
-  assert.doesNotMatch(BOT_MESSAGE_ASSIGN_MERGE_COUNT_UNKNOWN, /we can see/);
-  assert.match(BOT_MESSAGE_ASSIGN_MERGE_COUNT_UNKNOWN, /maintainer/);
+  const { body } = github.calls.comments[0];
+  assert.equal(body, BOT_MESSAGE_ASSIGN_MERGE_COUNT_UNKNOWN);
+  assert.doesNotMatch(body, /we can see/);
+  assert.match(body, /maintainer/);
   assert.match(core.outputs.support_dev_notifications_bot, /merge count unknown/);
 });
 
@@ -431,10 +433,6 @@ test('an issue with neither label is not open', async () => {
 
   assert.equal(github.calls.comments[0].body, BOT_MESSAGE_ISSUE_NOT_OPEN);
   assert.deepEqual(github.calls.mergedQueries, []);
-});
-
-test('the not good first issue decline is gone', () => {
-  assert.equal(constants.BOT_MESSAGE_ASSIGN_NOT_GOOD_FIRST_ISSUE, undefined);
 });
 
 // Asking in words to work on a help wanted issue
