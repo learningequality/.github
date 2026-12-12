@@ -197,8 +197,9 @@ async function hasRecentBotComment(
 
 /**
  * Fetches all label names for an issue. Returns an array of lowercase label strings.
+ * A failed lookup gives an empty array, unless strict is set: then the result is null.
  */
-async function getLabels(owner, repo, issueNumber, github, core) {
+async function getLabels(owner, repo, issueNumber, github, core, { strict = false } = {}) {
   try {
     const allLabels = await github.paginate(github.rest.issues.listLabelsOnIssue, {
       owner,
@@ -208,7 +209,7 @@ async function getLabels(owner, repo, issueNumber, github, core) {
     return allLabels.map(label => label.name.toLowerCase());
   } catch (error) {
     core.warning(`Failed to fetch labels on issue #${issueNumber}: ${error.message}`);
-    return [];
+    return strict ? null : [];
   }
 }
 
@@ -267,7 +268,10 @@ async function removeLabel(name, owner, repo, issueNumber, github, core) {
  * GitHub records a link from a closing keyword in the description, or from the
  * Development sidebar. A bare '#123' is not one.
  */
-async function getLinkedIssues(prNumber, { github, context, core }) {
+async function getLinkedIssues(
+  prNumber,
+  { github, context, core, owner = context.repo.owner, repo = context.repo.repo },
+) {
   const query = `
     query ($owner: String!, $repo: String!, $number: Int!) {
       repository(owner: $owner, name: $repo) {
@@ -289,8 +293,8 @@ async function getLinkedIssues(prNumber, { github, context, core }) {
 
   try {
     const { repository } = await github.graphql(query, {
-      owner: context.repo.owner,
-      repo: context.repo.repo,
+      owner,
+      repo,
       number: prNumber,
     });
     const nodes = repository?.pullRequest?.closingIssuesReferences?.nodes || [];
@@ -300,7 +304,7 @@ async function getLinkedIssues(prNumber, { github, context, core }) {
       assignees: (issue.assignees?.nodes || []).map(assignee => assignee.login),
     }));
   } catch (error) {
-    core.warning(`Failed to fetch linked issues for #${prNumber}: ${error.message}`);
+    core.warning(`Failed to fetch linked issues for ${repo}#${prNumber}: ${error.message}`);
     return null;
   }
 }
@@ -398,9 +402,10 @@ async function addClosingIssueReference(issueId, pullRequestId, github) {
 }
 
 /**
- * Fetches issues assigned to an assignee in given repositories.
+ * Fetches issues assigned to an assignee in given repositories. A repository that fails
+ * is skipped, unless strict is set: then the result is null.
  */
-async function getIssues(assignee, state, owner, repos, github, core) {
+async function getIssues(assignee, state, owner, repos, github, core, { strict = false } = {}) {
   const promises = repos.map(repo =>
     github
       .paginate(github.rest.issues.listForRepo, {
@@ -412,18 +417,19 @@ async function getIssues(assignee, state, owner, repos, github, core) {
       .then(issues => issues.filter(issue => !issue.pull_request))
       .catch(error => {
         core.warning(`Failed to fetch issues from ${repo}: ${error.message}`);
-        return [];
+        return strict ? null : [];
       }),
   );
 
   const results = await Promise.all(promises);
-  return results.flat();
+  return results.includes(null) ? null : results.flat();
 }
 
 /**
- * Fetches pull requests by an author in given repositories.
+ * Fetches pull requests by an author in given repositories. A repository that fails
+ * is skipped, unless strict is set: then the result is null.
  */
-async function getPullRequests(author, state, owner, repos, github, core) {
+async function getPullRequests(author, state, owner, repos, github, core, { strict = false } = {}) {
   const promises = repos.map(repo =>
     github
       .paginate(github.rest.pulls.list, {
@@ -434,12 +440,30 @@ async function getPullRequests(author, state, owner, repos, github, core) {
       .then(prs => prs.filter(pr => pr.user.login === author))
       .catch(error => {
         core.warning(`Failed to fetch pull requests from ${repo}: ${error.message}`);
-        return [];
+        return strict ? null : [];
       }),
   );
 
   const results = await Promise.all(promises);
-  return results.flat();
+  return results.includes(null) ? null : results.flat();
+}
+
+/**
+ * Counts the pull requests an author has merged anywhere in the organization, public only.
+ * Search answers 422 for an author whose activity is private, or whose login no longer
+ * resolves: the count is then unknown, never zero. Any other failure gives failed.
+ */
+async function getMergedPullRequestCount(author, owner, { github, core }) {
+  try {
+    const { data } = await github.rest.search.issuesAndPullRequests({
+      q: `org:${owner} is:public is:pr is:merged author:${author}`,
+      per_page: 1,
+    });
+    return { status: 'counted', count: data.total_count };
+  } catch (error) {
+    core.warning(`Failed to count merged pull requests by ${author}: ${error.message}`);
+    return { status: error.status === 422 ? 'unknown' : 'failed' };
+  }
 }
 
 /**
@@ -553,6 +577,7 @@ module.exports = {
   addClosingIssueReference,
   getIssues,
   getPullRequests,
+  getMergedPullRequestCount,
   deleteBotComments,
   getRecentUnassignments,
 };

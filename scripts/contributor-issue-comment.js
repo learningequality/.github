@@ -7,12 +7,16 @@ const {
   ISSUE_LABEL_GOOD_FIRST_ISSUE,
   MAX_ASSIGNED_ISSUES,
   ASSIGN_COOLDOWN_DAYS,
+  MIN_MERGED_PULL_REQUESTS,
   GSOC_NOTE,
   BOT_MESSAGE_ISSUE_NOT_OPEN,
   BOT_MESSAGE_ALREADY_ASSIGNED,
   BOT_MESSAGE_ASSIGN_SUCCESS,
-  BOT_MESSAGE_ASSIGN_NOT_GOOD_FIRST_ISSUE,
+  BOT_MESSAGE_ASSIGN_CHECK_FAILED,
+  BOT_MESSAGE_ASSIGN_BELOW_MERGE_THRESHOLD,
+  BOT_MESSAGE_ASSIGN_MERGE_COUNT_UNKNOWN,
   BOT_MESSAGE_KEYWORD_GOOD_FIRST_ISSUE,
+  BOT_MESSAGE_KEYWORD_HELP_WANTED,
   COMMUNITY_REPOS,
 } = require('./constants');
 const {
@@ -23,6 +27,8 @@ const {
   getLabels,
   getIssues,
   getPullRequests,
+  getLinkedIssues,
+  getMergedPullRequestCount,
   getRecentUnassignments,
 } = require('./utils');
 
@@ -46,6 +52,22 @@ function formatAuthorActivity(issues, pullRequests) {
   }
 
   return `(${parts.join(' | ')})`;
+}
+
+// pendingIssue is the one assigned issue that has no pull request in review yet.
+function formatNoPullRequestMessage(pendingIssue) {
+  return (
+    `Hi! 👋\n\n` +
+    `You can't be assigned to this issue right now because ` +
+    `**${pendingIssue.html_url} doesn't have a pull request in review yet.** ` +
+    `You can take a second issue once it has a pull request in review.\n\n` +
+    `Open a pull request that links it with a closing keyword, ` +
+    `such as \`Closes #${pendingIssue.number}\`, and mark it ready for review. ` +
+    `Then comment \`/assign\` here again.\n\n` +
+    `If you no longer plan to work on it, ask to be unassigned so others can pick it up, ` +
+    `but dropping it starts a **${ASSIGN_COOLDOWN_DAYS}-day cooldown** ` +
+    `before its slot opens up. 😊${GSOC_NOTE}`
+  );
 }
 
 function formatAssignAtLimitMessage(assignedIssues, recentUnassignments) {
@@ -75,6 +97,32 @@ function formatAssignAtLimitMessage(assignedIssues, recentUnassignments) {
 
   message += `\n\nOnce a slot opens up, come back and comment \`/assign\` again. 😊${GSOC_NOTE}`;
   return message;
+}
+
+/**
+ * Whether one of the author's open pull requests that is in review, not a draft,
+ * links the issue with a closing keyword. Null when that cannot be established.
+ */
+async function hasOpenPullRequest(issue, author, owner, { github, context, core }) {
+  const pullRequests = await getPullRequests(author, 'open', owner, COMMUNITY_REPOS, github, core, {
+    strict: true,
+  });
+  if (!pullRequests) {
+    return null;
+  }
+
+  const lookups = await Promise.all(
+    pullRequests
+      .filter(pr => !pr.draft)
+      .map(pr =>
+        getLinkedIssues(pr.number, { github, context, core, owner, repo: pr.base.repo.name }),
+      ),
+  );
+  const issueUrl = issue.html_url.toLowerCase();
+  if (lookups.some(linked => linked?.some(i => i.url.toLowerCase() === issueUrl))) {
+    return true;
+  }
+  return lookups.includes(null) ? null : false;
 }
 
 async function sendAssignReplyAndNotify(issueNumber, message, slackSuffix, ctx) {
@@ -142,21 +190,43 @@ async function handleAssignCommand({
     return;
   }
 
+  // Without good first issue, self-assignment needs enough merged pull requests
   if (!isGoodFirstIssue) {
-    await sendAssignReplyAndNotify(
-      issueNumber,
-      BOT_MESSAGE_ASSIGN_NOT_GOOD_FIRST_ISSUE,
-      '/assign rejected - not good first issue',
-      ctx,
-    );
-    return;
+    const merged = await getMergedPullRequestCount(commentAuthor, owner, { github, core });
+    if (merged.status === 'failed') {
+      await sendAssignReplyAndNotify(
+        issueNumber,
+        BOT_MESSAGE_ASSIGN_CHECK_FAILED,
+        '/assign rejected - merge count check failed',
+        ctx,
+      );
+      return;
+    }
+    if (merged.status === 'unknown') {
+      await sendAssignReplyAndNotify(
+        issueNumber,
+        BOT_MESSAGE_ASSIGN_MERGE_COUNT_UNKNOWN,
+        '/assign rejected - merge count unknown',
+        ctx,
+      );
+      return;
+    }
+    if (merged.count < MIN_MERGED_PULL_REQUESTS) {
+      await sendAssignReplyAndNotify(
+        issueNumber,
+        BOT_MESSAGE_ASSIGN_BELOW_MERGE_THRESHOLD(merged.count),
+        '/assign rejected - below merge threshold',
+        ctx,
+      );
+      return;
+    }
   }
 
   // --- Limit check and assignment ---
 
   // Check cross-repo limits and cooldown
   const [assignedIssues, recentUnassignments] = await Promise.all([
-    getIssues(commentAuthor, 'open', owner, COMMUNITY_REPOS, github, core),
+    getIssues(commentAuthor, 'open', owner, COMMUNITY_REPOS, github, core, { strict: true }),
     getRecentUnassignments(
       commentAuthor,
       ASSIGN_COOLDOWN_DAYS,
@@ -166,6 +236,17 @@ async function handleAssignCommand({
       core,
     ),
   ]);
+
+  // Without the assigned issues, neither the limit nor the pull request gate can be checked
+  if (!assignedIssues) {
+    await sendAssignReplyAndNotify(
+      issueNumber,
+      BOT_MESSAGE_ASSIGN_CHECK_FAILED,
+      '/assign rejected - assignment check failed',
+      ctx,
+    );
+    return;
+  }
 
   // Filter unassignments to exclude currently assigned issues
   const assignedUrls = new Set(assignedIssues.map(i => i.html_url));
@@ -177,6 +258,35 @@ async function handleAssignCommand({
     const message = formatAssignAtLimitMessage(assignedIssues, filteredUnassignments);
     await sendAssignReplyAndNotify(issueNumber, message, '/assign rejected - at limit', ctx);
     return;
+  }
+
+  // A second issue only once the first has a pull request in review
+  if (assignedIssues.length === 1) {
+    const [pendingIssue] = assignedIssues;
+    const hasPullRequest = await hasOpenPullRequest(pendingIssue, commentAuthor, owner, {
+      github,
+      context,
+      core,
+    });
+    if (hasPullRequest === null) {
+      await sendAssignReplyAndNotify(
+        issueNumber,
+        BOT_MESSAGE_ASSIGN_CHECK_FAILED,
+        '/assign rejected - pull request check failed',
+        ctx,
+      );
+      return;
+    }
+    if (!hasPullRequest) {
+      const message = formatNoPullRequestMessage(pendingIssue);
+      await sendAssignReplyAndNotify(
+        issueNumber,
+        message,
+        '/assign rejected - no pull request',
+        ctx,
+      );
+      return;
+    }
   }
 
   // Assign the contributor
@@ -195,7 +305,7 @@ async function handleAssignCommand({
   );
 }
 
-function shouldSendBotReply(
+async function shouldSendBotReply(
   issueCreator,
   commentAuthor,
   commentAuthorIsCloseContributor,
@@ -204,6 +314,7 @@ function shouldSendBotReply(
   isIssueAssignedToSomeoneElse,
   isGoodFirstIssue,
   isUnassigned,
+  { owner, github, core },
 ) {
   if (commentAuthorIsCloseContributor) {
     return [false, null];
@@ -226,7 +337,23 @@ function shouldSendBotReply(
     return [true, BOT_MESSAGE_KEYWORD_GOOD_FIRST_ISSUE];
   }
 
+  // Keyword on unassigned help wanted → reply by merged pull request count
+  if (isHelpWanted && isUnassigned && isAssignmentRequest) {
+    return [true, await helpWantedKeywordReply(commentAuthor, owner, { github, core })];
+  }
+
   return [false, null];
+}
+
+async function helpWantedKeywordReply(commentAuthor, owner, { github, core }) {
+  const merged = await getMergedPullRequestCount(commentAuthor, owner, { github, core });
+  if (merged.status !== 'counted') {
+    return BOT_MESSAGE_KEYWORD_HELP_WANTED(null);
+  }
+  if (merged.count >= MIN_MERGED_PULL_REQUESTS) {
+    return BOT_MESSAGE_KEYWORD_GOOD_FIRST_ISSUE;
+  }
+  return BOT_MESSAGE_KEYWORD_HELP_WANTED(merged.count);
 }
 
 function shouldContactSupport(
@@ -299,7 +426,7 @@ module.exports = async ({ github, context, core }) => {
     }
 
     const isUnassigned = issueAssignees.length === 0;
-    const [shouldPostBot, botMessage] = shouldSendBotReply(
+    const [shouldPostBot, botMessage] = await shouldSendBotReply(
       issueCreator,
       commentAuthor,
       commentAuthorIsCloseContributor,
@@ -308,6 +435,7 @@ module.exports = async ({ github, context, core }) => {
       isIssueAssignedToSomeoneElse,
       isGoodFirstIssue,
       isUnassigned,
+      { owner, github, core },
     );
     if (shouldPostBot) {
       // post bot reply only when there are no same bot comments
