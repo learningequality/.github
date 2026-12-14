@@ -1,0 +1,40 @@
+name: Privileged workflow guard
+on:
+  pull_request:
+  merge_group:
+permissions:
+  contents: read
+jobs:
+  guard:
+    name: Check privileged workflows
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GUARD: ${{ github.repository == 'learningequality/.github' && 'target' || 'org' }}
+    steps:
+      - name: Checkout pull request
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          path: target
+      - name: Checkout learningequality/.github
+        if: github.repository != 'learningequality/.github'
+        uses: actions/checkout@v7
+        with:
+          repository: learningequality/.github
+          ref: main
+          persist-credentials: false
+          path: org
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - name: Install js-yaml
+        run: yarn --cwd "$GUARD/scripts/privileged-workflow-guard-deps" install --frozen-lockfile --ignore-scripts
+      - name: Check privileged workflows
+        env:
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          NODE_PATH="$GUARD/scripts/privileged-workflow-guard-deps/node_modules" \
+            node "$GUARD/scripts/privileged-workflow-guard.js" \
+            target "$REPOSITORY" "$GUARD/privileged-workflow-exemptions.yml"
