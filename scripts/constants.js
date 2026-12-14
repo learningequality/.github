@@ -218,6 +218,33 @@ const BOT_MESSAGE_LINKED_ISSUE = number =>
 const BOT_MESSAGE_LINK_WHICH_ISSUE = numbers =>
   `**📎 This pull request mentions more than one issue assigned to you: ${numbers.map(number => `#${number}`).join(', ')}.** Please edit the description and add \`Closes #123\` under **References** to say which one this pull request closes. ${BOT_MESSAGE_UNLINKED_DEADLINE}`;
 
+const ACCOUNT_RECENT_DAYS = 7;
+const ACCOUNT_CLOSED_DAYS = 90;
+
+// learningequality/coding-agent parses this marker, and trusts it only in comments
+// by learning-equality-bot[bot].
+const ACCOUNT_SIGNALS_MARKER = fields => `<!-- ACCOUNT_SIGNALS: ${fields.join(' ')} -->`;
+
+const BOT_MESSAGE_ACCOUNT_SPAM_FLAGGED = `GitHub has hidden this account's profile, which it does for accounts it flags as spam. If that's a mistake, GitHub Support can review it.`;
+
+const plural = (count, unit) => `${count} ${count === 1 ? unit : `${unit}s`}`;
+
+const BOT_MESSAGE_ACCOUNT_AGE = days =>
+  `This GitHub account is ${days < 365 ? plural(days, 'day') : plural(Math.floor(days / 365), 'year')} old.`;
+
+const BOT_MESSAGE_ACCOUNT_RECENT = (count, repos, partial) =>
+  `In the past ${ACCOUNT_RECENT_DAYS} days it opened ${plural(count, 'pull request')} in ${partial ? 'at least ' : ''}${repos} ${repos === 1 ? 'repository' : 'repositories'}.`;
+
+const BOT_MESSAGE_ACCOUNT_UNMERGED = (opened, closed, unmerged) =>
+  `In the past ${ACCOUNT_CLOSED_DAYS} days it opened ${plural(opened, 'pull request')}; ${
+    closed === 0
+      ? 'none were closed'
+      : `${closed} ${closed === 1 ? 'was' : 'were'} closed, ${unmerged} of them not merged`
+  }.`;
+
+const BOT_MESSAGE_ACCOUNT_ORG_CLOSED = count =>
+  `${count === 0 ? 'None' : count} of its earlier pull requests to Learning Equality ${count === 1 ? 'was' : 'were'} closed without merging.`;
+
 const BOT_MESSAGE_PULL_REQUEST_UNASSIGNED = (author, issueUrl) =>
   `👋 Hi @${author}, thanks for your interest! \n\n **We're closing this pull request because ${issueUrl} isn't assigned to you.** We check and assign issues before work on them starts. Comment on the issue to ask to be assigned, and open a new pull request once you are. Visit [Contributing guidelines](https://learningequality.org/contributing-to-our-open-code-base) to learn about the contributing process.${GSOC_NOTE}`;
 
@@ -311,6 +338,14 @@ module.exports = {
   BOT_MESSAGE_LINK_ISSUE,
   BOT_MESSAGE_LINKED_ISSUE,
   BOT_MESSAGE_LINK_WHICH_ISSUE,
+  ACCOUNT_RECENT_DAYS,
+  ACCOUNT_CLOSED_DAYS,
+  ACCOUNT_SIGNALS_MARKER,
+  BOT_MESSAGE_ACCOUNT_SPAM_FLAGGED,
+  BOT_MESSAGE_ACCOUNT_AGE,
+  BOT_MESSAGE_ACCOUNT_RECENT,
+  BOT_MESSAGE_ACCOUNT_UNMERGED,
+  BOT_MESSAGE_ACCOUNT_ORG_CLOSED,
   BOT_MESSAGE_PULL_REQUEST_CLOSED,
   BOT_MESSAGE_PULL_REQUEST_UNASSIGNED,
   BOT_MESSAGE_PULL_REQUEST_UNLINKED_CLOSED,

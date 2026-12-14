@@ -88,9 +88,37 @@ function lookUpReferences(query, referenced) {
   return { repository };
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function searchResult(total, repos = Math.min(total, 1)) {
+  const items = Array.from({ length: Math.min(total, 100) }, (_, index) => ({
+    repository_url: `https://api.github.com/repos/someone/repo-${index % repos}`,
+  }));
+  return { data: { total_count: total, items } };
+}
+
+function fakeSearch({
+  recent = 0,
+  recentRepos,
+  opened = 0,
+  closed = 0,
+  unmerged = 0,
+  orgClosed = 0,
+}) {
+  return async ({ q }) => {
+    if (q.startsWith('org:')) return searchResult(orgClosed);
+    if (q.includes('is:unmerged')) return searchResult(unmerged);
+    if (q.includes('is:closed')) return searchResult(closed);
+    const since = Date.parse(q.match(/created:>=(\S+)/)[1]);
+    return Date.now() - since < 30 * DAY_MS
+      ? searchResult(recent, recentRepos)
+      : searchResult(opened);
+  };
+}
+
 function fakeGithub(
   linkedIssues = [],
-  { graphqlError, relinked, referenced = {}, linkError } = {},
+  { graphqlError, relinked, referenced = {}, linkError, account = {} } = {},
 ) {
   const calls = {
     comments: [],
@@ -100,7 +128,10 @@ function fakeGithub(
     removed: [],
     links: [],
     order: [],
+    searches: [],
   };
+  const { ageDays = 365, profileStatus, searchError } = account;
+  const search = fakeSearch(account);
   const current = new Set();
   let lookups = 0;
   return {
@@ -140,6 +171,26 @@ function fakeGithub(
       };
     },
     rest: {
+      users: {
+        getByUsername: async () => {
+          if (profileStatus) {
+            throw Object.assign(new Error(`HTTP ${profileStatus}`), { status: profileStatus });
+          }
+          return { data: { created_at: new Date(Date.now() - ageDays * DAY_MS).toISOString() } };
+        },
+      },
+      search: {
+        issuesAndPullRequests: async params => {
+          calls.searches.push(params.q);
+          if (profileStatus === 404) {
+            throw Object.assign(new Error('Validation Failed'), { status: 422 });
+          }
+          if (searchError) {
+            throw new Error(searchError);
+          }
+          return search(params);
+        },
+      },
       issues: {
         createComment: async ({ issue_number, body }) => {
           calls.comments.push({ issue_number, body });
@@ -545,4 +596,145 @@ test('an edit mentioning the issue assigned to the author links it and starts re
   assert.deepEqual(github.calls.comments, []);
   assert.deepEqual(github.calls.removed, [LABEL_UNLINKED]);
   assert.deepEqual(github.calls.reviewers, [RTIBBLESBOT_USERNAME]);
+});
+
+const ASSIGNED_TO_AUTHOR = [{ number: 7, assignees: [AUTHOR] }];
+const signalsOf = body => body.match(/<!-- ACCOUNT_SIGNALS: (.+) -->$/)?.[1];
+
+test('every account gets each fact stated and its numbers in the marker', async () => {
+  const github = fakeGithub(ASSIGNED_TO_AUTHOR, {
+    account: {
+      ageDays: 400,
+      recent: 2,
+      recentRepos: 1,
+      opened: 12,
+      closed: 10,
+      unmerged: 6,
+      orgClosed: 1,
+    },
+  });
+  const core = await run(github);
+
+  const { body } = github.calls.comments[0];
+  assert.equal(
+    signalsOf(body),
+    'age=400 recent=2 repos=1 opened=12 closed=10 unmerged=6 org_unmerged=1',
+  );
+  for (const line of [
+    /^- This GitHub account is 1 year old\.$/m,
+    /^- In the past 7 days it opened 2 pull requests in 1 repository\.$/m,
+    /^- In the past 90 days it opened 12 pull requests; 10 were closed, 6 of them not merged\.$/m,
+    /^- 1 of its earlier pull requests to Learning Equality was closed without merging\.$/m,
+  ]) {
+    assert.match(body, line);
+  }
+  assert.deepEqual(core.warnings, []);
+});
+
+test('a search capped at 100 results says the repository count is a minimum', async () => {
+  const github = fakeGithub(ASSIGNED_TO_AUTHOR, {
+    account: { ageDays: 1, recent: 150, recentRepos: 40 },
+  });
+  await run(github);
+
+  const { body } = github.calls.comments[0];
+  assert.match(signalsOf(body), /^age=1 recent=150 repos=40\+ /);
+  assert.match(body, /opened 150 pull requests in at least 40 repositories/);
+});
+
+test('pull requests opened but none closed says none were closed', async () => {
+  const github = fakeGithub(ASSIGNED_TO_AUTHOR, { account: { opened: 100 } });
+  await run(github);
+
+  const { body } = github.calls.comments[0];
+  assert.match(body, /^- In the past 90 days it opened 100 pull requests; none were closed\.$/m);
+  assert.match(
+    body,
+    /^- None of its earlier pull requests to Learning Equality were closed without merging\.$/m,
+  );
+});
+
+test('account age reads in days under a year and in whole years from 365 days', async () => {
+  const cases = [
+    [1, '1 day'],
+    [364, '364 days'],
+    [365, '1 year'],
+    [729, '1 year'],
+    [730, '2 years'],
+  ];
+  for (const [ageDays, text] of cases) {
+    const github = fakeGithub(ASSIGNED_TO_AUTHOR, { account: { ageDays } });
+    await run(github);
+
+    const { body } = github.calls.comments[0];
+    assert.match(body, new RegExp(`^- This GitHub account is ${text} old\\.$`, 'm'));
+    assert.match(signalsOf(body), new RegExp(`^age=${ageDays} `));
+  }
+});
+
+test('a failed read marks the account unread and still replies and starts review', async () => {
+  const github = fakeGithub(ASSIGNED_TO_AUTHOR, {
+    account: { ageDays: 2, searchError: 'rate limited' },
+  });
+  const core = await run(github);
+
+  assert.equal(signalsOf(github.calls.comments[0].body), 'age=2 unread');
+  assert.match(core.warnings.join('\n'), /rate limited/);
+  assert.deepEqual(core.failures, []);
+  assert.deepEqual(github.calls.reviewers, [RTIBBLESBOT_USERNAME]);
+});
+
+test('a spam-flagged account is not searched, since search refuses its login', async () => {
+  const github = fakeGithub(ASSIGNED_TO_AUTHOR, { account: { profileStatus: 404 } });
+  const core = await run(github);
+
+  assert.equal(signalsOf(github.calls.comments[0].body), 'hidden');
+  assert.match(github.calls.comments[0].body, /^- GitHub has hidden this account's profile/m);
+  assert.deepEqual(github.calls.searches, []);
+  assert.deepEqual(core.warnings, []);
+});
+
+test('the search windows start at the moment the reply says, not the start of that day', async () => {
+  const github = fakeGithub(ASSIGNED_TO_AUTHOR);
+  await run(github);
+
+  const windowed = github.calls.searches.filter(q => /created:>=/.test(q));
+  assert.equal(windowed.length, 4);
+  for (const q of windowed) {
+    assert.match(q, /:>=\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z/);
+  }
+});
+
+test('a profile read failing with other than 404 is unread, not spam-flagged', async () => {
+  const github = fakeGithub(ASSIGNED_TO_AUTHOR, { account: { profileStatus: 502 } });
+  await run(github);
+
+  assert.equal(
+    signalsOf(github.calls.comments[0].body),
+    'recent=0 repos=0 opened=0 closed=0 unmerged=0 org_unmerged=0 unread',
+  );
+  assert.doesNotMatch(github.calls.comments[0].body, /hidden this account/);
+});
+
+test('every reply on a pull request left open carries the marker', async () => {
+  const cases = [
+    [fakeGithub(ASSIGNED_TO_AUTHOR), fakeContext()],
+    [fakeGithub([]), fakeContext()],
+    [fakeGithub([], { referenced: { 7: { assignees: [AUTHOR] } } }), describing('See #7')],
+    [
+      fakeGithub([], { referenced: { 7: { assignees: [AUTHOR] }, 8: { assignees: [AUTHOR] } } }),
+      describing('See #7 and #8'),
+    ],
+    [fakeGithub([], { graphqlError: 'API down' }), fakeContext()],
+    [fakeGithub([{ number: 7, assignees: ['someone-else'] }]), fakeContext(CLOSE_CONTRIBUTOR)],
+  ];
+  for (const [github, context] of cases) {
+    await run(github, context);
+
+    assert.equal(github.calls.comments.length, 1);
+    assert.equal(
+      signalsOf(github.calls.comments[0].body),
+      'age=365 recent=0 repos=0 opened=0 closed=0 unmerged=0 org_unmerged=0',
+    );
+  }
 });
