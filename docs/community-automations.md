@@ -72,7 +72,12 @@ Manages GitHub issue comments. Sends Slack notifications and GitHub bot replies.
 
 The merge count is one search for public merged pull requests the contributor authored anywhere in the organization. Search answers 422 for private activity or a login that no longer resolves; that count is unknown, and the decline quotes no count and offers manual assignment. Any other search failure declines with `BOT_MESSAGE_ASSIGN_CHECK_FAILED`. The threshold check runs after the already-assigned check and the self-assign block, and before the limit.
 
-**Self-assign block:** When the weekly `unassign-inactive-issues` run removes a contributor, they cannot self-assign any issue in the community repos for `ASSIGN_COOLDOWN_DAYS` (7) days. The run is the only automation that unassigns, so a removal by `learning-equality-bot[bot]` identifies it. A removal by anyone else starts no block. A maintainer can assign a blocked contributor by hand, which does not end the block. Search answers 422 for a contributor whose activity it cannot see: the bot declines and asks them to check their profile visibility. If they comment `/assign` on that issue again within 7 days and it still fails, the bot tells them a maintainer will have a look and notifies `#support-dev`. If the lookup fails otherwise, the bot declines and asks them to try again.
+**Self-assign block:** When the weekly `unassign-inactive-issues` run removes a contributor, they cannot self-assign any issue in the community repos for `ASSIGN_COOLDOWN_DAYS` (7) days. The run is the only automation that unassigns, so a removal by `learning-equality-bot[bot]` identifies it. A removal by anyone else starts no block. A maintainer can assign a blocked contributor by hand, which does not end the block.
+
+Before assigning someone, the bot checks whether they were removed for inactivity in the last 7 days. If this can't be established, it doesn't assign them, and its reply depends:
+
+- **If their GitHub activity is hidden,** it asks them to make their profile public and try again. If that doesn't help, it tells them a maintainer will have a look and notifies `#support-dev`.
+- **If GitHub has a temporary problem,** it asks them to try again in a few minutes.
 
 **`/assign` cross-repo limit:** Contributors can have up to 2 assigned issues across all community repos (`COMMUNITY_REPOS`). Issues unassigned within the last 7 days count toward the limit (`currentAssignments + recentUnassignments >= MAX_ASSIGNED_ISSUES`).
 
