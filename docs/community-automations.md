@@ -74,7 +74,7 @@ The merge count is one search for public merged pull requests the contributor au
 
 **Self-assign block:** When the weekly `unassign-inactive-issues` run removes a contributor, they cannot self-assign any issue in the community repos for `ASSIGN_COOLDOWN_DAYS` (7) days. The run is the only automation that unassigns, so a removal by `learning-equality-bot[bot]` identifies it. A removal by anyone else starts no block. A maintainer can assign a blocked contributor by hand, which does not end the block.
 
-Before assigning someone, the bot checks whether they were removed for inactivity in the last 7 days. If this can't be established, it doesn't assign them, and its reply depends on:
+Before assigning someone, the bot checks whether they were removed for inactivity in the last 7 days. If this can't be established, it doesn't assign them, and replies as follows:
 
 - **If their GitHub activity is hidden,** it asks them to make their profile public and try again. If that doesn't help, it tells them a maintainer will have a look and notifies `#support-dev`.
 - **If GitHub has a temporary problem,** it asks them to try again in a few minutes.
