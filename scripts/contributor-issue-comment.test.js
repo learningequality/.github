@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 
 const contributorIssueComment = require('./contributor-issue-comment');
 const {
+  LE_BOT_USERNAME,
   ISSUE_LABEL_HELP_WANTED,
   ISSUE_LABEL_GOOD_FIRST_ISSUE,
   ASSIGN_COOLDOWN_DAYS,
@@ -21,12 +22,14 @@ const OWNER = 'learningequality';
 const REPO = COMMUNITY_REPOS[0];
 const OTHER_REPO = COMMUNITY_REPOS[1];
 
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
 const issueUrl = (number, repo = REPO) => `https://github.com/${OWNER}/${repo}/issues/${number}`;
 
 const BOTH_LABELS = [ISSUE_LABEL_HELP_WANTED, ISSUE_LABEL_GOOD_FIRST_ISSUE];
 const HELP_WANTED_ONLY = [ISSUE_LABEL_HELP_WANTED];
 
-function fakeContext(body = '/assign', { assignees = [] } = {}) {
+function fakeContext(body = '/assign', { assignees = [], author = AUTHOR } = {}) {
   return {
     repo: { owner: OWNER, repo: REPO },
     payload: {
@@ -37,7 +40,7 @@ function fakeContext(body = '/assign', { assignees = [] } = {}) {
         user: { login: 'maintainer' },
         assignees: assignees.map(login => ({ login })),
       },
-      comment: { id: 1, body, user: { login: AUTHOR } },
+      comment: { id: 1, body, user: { login: author } },
     },
   };
 }
@@ -68,7 +71,10 @@ function fakeCore() {
  * pullRequests: the author's pull requests, as { number, repo, closes, draft, state },
  *   where closes lists the issue URLs GitHub records as closing references and state
  *   defaults to 'open'.
- * unassigned: issues the author dropped inside the cooldown, as { number, repo }.
+ * unassigned: the author's removals, as { number, repo, by, daysAgo }, where by defaults
+ *   to a maintainer and daysAgo to 0.
+ * history: 'private' makes the unassignment search answer 422, 'error' makes it answer 500,
+ *   and 'timeline' makes reading an issue's timeline raise.
  * failIssues / failPullRequests / failLinks: make those lookups raise.
  * labels: the labels on the issue being commented on.
  * merged: the author's merged pull request count, or 'private' for a 422, or 'error' for a 500.
@@ -79,6 +85,7 @@ function fakeGithub({
   assigned = [],
   pullRequests = [],
   unassigned = [],
+  history = 'readable',
   failIssues = false,
   failPullRequests = false,
   failLinks = false,
@@ -110,7 +117,9 @@ function fakeGithub({
     rest: {
       issues: {
         listLabelsOnIssue: async () => labels.map(name => ({ name })),
-        listComments: async () => ({ data: [] }),
+        listComments: async () => ({
+          data: calls.comments.map(({ body }) => ({ body, user: { login: LE_BOT_USERNAME } })),
+        }),
         listForRepo: async ({ repo }) => {
           if (failIssues) {
             throw new Error('REST unavailable');
@@ -119,14 +128,19 @@ function fakeGithub({
             .filter(issue => issue.repo === repo)
             .map(issue => ({ number: issue.number, html_url: issueUrl(issue.number, repo) }));
         },
-        listEventsForTimeline: async ({ repo, issue_number }) =>
-          unassigned
+        listEventsForTimeline: async ({ repo, issue_number }) => {
+          if (history === 'timeline') {
+            throw new Error('REST unavailable');
+          }
+          return unassigned
             .filter(issue => issue.repo === repo && issue.number === issue_number)
-            .map(() => ({
+            .map(({ by = 'maintainer', daysAgo = 0 }) => ({
               event: 'unassigned',
+              actor: { login: by },
               assignee: { login: AUTHOR },
-              created_at: new Date().toISOString(),
-            })),
+              created_at: new Date(Date.now() - daysAgo * MS_PER_DAY).toISOString(),
+            }));
+        },
         createComment: async ({ issue_number, body }) => {
           calls.comments.push({ issue_number, body });
           return { data: { html_url: `${issueUrl(issue_number)}#issuecomment-2` } };
@@ -147,9 +161,20 @@ function fakeGithub({
             }
             return { data: { total_count: merged } };
           }
-          return unassigned
+          if (history === 'private') {
+            throw Object.assign(new Error('Validation Failed'), { status: 422 });
+          }
+          if (history === 'error') {
+            throw Object.assign(new Error('Server Error'), { status: 500 });
+          }
+          const numbers = unassigned
             .filter(issue => q.includes(`repo:${OWNER}/${issue.repo} `))
-            .map(issue => ({ number: issue.number, html_url: issueUrl(issue.number, issue.repo) }));
+            .map(issue => issue.number);
+          const repo = q.match(/repo:[^/]+\/(\S+)/)[1];
+          return [...new Set(numbers)].map(number => ({
+            number,
+            html_url: issueUrl(number, repo),
+          }));
         },
       },
       pulls: {
@@ -474,4 +499,171 @@ test('asking on a good first issue still points to /assign without a lookup', as
 
   assert.equal(github.calls.comments[0].body, BOT_MESSAGE_KEYWORD_GOOD_FIRST_ISSUE);
   assert.deepEqual(github.calls.mergedQueries, []);
+});
+
+const sweptFrom = (number, repo, daysAgo = 0) => ({ number, repo, daysAgo, by: LE_BOT_USERNAME });
+
+test('a sweep removal blocks /assign on another issue, naming the issue and days left', async () => {
+  const github = fakeGithub({ unassigned: [sweptFrom(9, OTHER_REPO, 2)] });
+  const core = await assign(github);
+
+  assert.deepEqual(github.calls.assigned, []);
+  const [{ body }] = github.calls.comments;
+  assert.ok(body.includes(issueUrl(9, OTHER_REPO)));
+  assert.match(body, /for 5 more days\./);
+  assert.doesNotMatch(body, /\/assign|maintainer/);
+  assert.match(core.outputs.support_dev_notifications_bot, /rejected - removed for inactivity/);
+});
+
+test('the last day of the block is singular', async () => {
+  const github = fakeGithub({ unassigned: [sweptFrom(9, REPO, 6.5)] });
+  await assign(github);
+
+  assert.match(github.calls.comments[0].body, /for 1 more day\./);
+});
+
+test('the latest sweep removal sets the days left', async () => {
+  const github = fakeGithub({
+    unassigned: [sweptFrom(9, REPO, 6), sweptFrom(10, OTHER_REPO, 1)],
+  });
+  await assign(github);
+
+  const [{ body }] = github.calls.comments;
+  assert.ok(body.includes(issueUrl(10, OTHER_REPO)));
+  assert.match(body, /for 6 more days\./);
+});
+
+test('the block lifts once the cooldown ends', async () => {
+  const github = fakeGithub({ unassigned: [sweptFrom(9, REPO, ASSIGN_COOLDOWN_DAYS + 1)] });
+  await assign(github);
+
+  assert.deepEqual(github.calls.assigned, [AUTHOR]);
+});
+
+test('the block wins over the merge threshold', async () => {
+  const github = fakeGithub({ labels: HELP_WANTED_ONLY, unassigned: [sweptFrom(9, REPO)] });
+  await assign(github);
+
+  assert.match(github.calls.comments[0].body, /for inactivity/);
+});
+
+test('the block wins over the issue limit', async () => {
+  const github = fakeGithub({
+    assigned: [
+      { number: 7, repo: REPO },
+      { number: 8, repo: REPO },
+    ],
+    unassigned: [sweptFrom(9, REPO)],
+  });
+  await assign(github);
+
+  assert.match(github.calls.comments[0].body, /for inactivity/);
+});
+
+test('a hand assignment to the same issue does not end the block', async () => {
+  const github = fakeGithub({
+    assigned: [{ number: 9, repo: REPO }],
+    pullRequests: [{ number: 70, repo: REPO, closes: [issueUrl(9)] }],
+    unassigned: [sweptFrom(9, REPO, 2)],
+  });
+  await assign(github);
+
+  assert.deepEqual(github.calls.assigned, []);
+  assert.match(github.calls.comments[0].body, /for inactivity/);
+});
+
+test('a later removal by a maintainer does not hide the sweep removal', async () => {
+  const github = fakeGithub({
+    unassigned: [sweptFrom(9, REPO, 3), { number: 9, repo: REPO, daysAgo: 1 }],
+  });
+  await assign(github);
+
+  assert.deepEqual(github.calls.assigned, []);
+  assert.match(github.calls.comments[0].body, /for 4 more days\./);
+});
+
+test('an issue dropped twice counts once toward the limit', async () => {
+  const github = fakeGithub({
+    unassigned: [
+      { number: 9, repo: REPO, daysAgo: 3 },
+      { number: 9, repo: REPO, daysAgo: 1 },
+    ],
+  });
+  await assign(github);
+
+  assert.deepEqual(github.calls.assigned, [AUTHOR]);
+});
+
+for (const history of ['error', 'timeline']) {
+  test(`an unassignment history lookup failing with ${history} asks to try again`, async () => {
+    const github = fakeGithub({ unassigned: [{ number: 9, repo: REPO }], history });
+    await assign(github);
+
+    assert.deepEqual(github.calls.assigned, []);
+    assert.equal(github.calls.comments[0].body, BOT_MESSAGE_ASSIGN_CHECK_FAILED);
+  });
+}
+
+test('a private account is asked to make its profile public', async () => {
+  const github = fakeGithub({ history: 'private' });
+  const core = await assign(github);
+
+  assert.deepEqual(github.calls.assigned, []);
+  assert.match(github.calls.comments[0].body, /profile/);
+  assert.match(core.outputs.support_dev_notifications_bot, /rejected - history not visible/);
+  assert.equal(core.outputs.support_dev_message, undefined);
+});
+
+test('a private account that tries again is handed to #support-dev', async () => {
+  const github = fakeGithub({ history: 'private' });
+  await assign(github);
+  const core = await assign(github);
+
+  assert.deepEqual(github.calls.assigned, []);
+  assert.match(github.calls.comments[1].body, /a maintainer will have a look/);
+  assert.ok(core.outputs.support_dev_message.includes(AUTHOR));
+  assert.ok(core.outputs.support_dev_message.includes(issueUrl(50)));
+});
+
+test('another private account on the same issue gets its own first reply', async () => {
+  const github = fakeGithub({ history: 'private' });
+  await assign(github);
+  const core = await assign(github, { author: 'someone-else' });
+
+  assert.match(github.calls.comments[1].body, /make your profile public/);
+  assert.equal(core.outputs.support_dev_message, undefined);
+});
+
+test('a private account whose activity becomes visible is assigned', async () => {
+  const github = fakeGithub({ history: 'private' });
+  await assign(github);
+  const visible = fakeGithub();
+  visible.calls.comments.push(...github.calls.comments);
+  await assign(visible);
+
+  assert.deepEqual(visible.calls.assigned, [AUTHOR]);
+});
+
+for (const [name, labels] of [
+  ['good first', BOTH_LABELS],
+  ['help wanted', HELP_WANTED_ONLY],
+]) {
+  test(`asking on a ${name} issue while blocked gets the block reply`, async () => {
+    const github = fakeGithub({
+      labels,
+      merged: MIN_MERGED_PULL_REQUESTS,
+      unassigned: [sweptFrom(9, REPO, 2)],
+    });
+    await comment(github, 'Can I work on this?');
+
+    assert.match(github.calls.comments[0].body, /for 5 more days\./);
+    assert.doesNotMatch(github.calls.comments[0].body, /\/assign/);
+  });
+}
+
+test('asking still points to /assign when the history cannot be read', async () => {
+  const github = fakeGithub({ history: 'error' });
+  await comment(github, 'Can I work on this?');
+
+  assert.equal(github.calls.comments[0].body, BOT_MESSAGE_KEYWORD_GOOD_FIRST_ISSUE);
 });

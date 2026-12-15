@@ -168,6 +168,36 @@ const BOT_MESSAGE_ASSIGN_CHECK_FAILED =
   `so **we haven't assigned you to this issue.** ` +
   `Please comment \`/assign\` again in a few minutes. 😊${GSOC_NOTE}`;
 
+const PROFILE_VISIBILITY_URL =
+  'https://docs.github.com/en/account-and-profile/setting-up-and-managing-your-github-profile/' +
+  'customizing-your-profile/setting-your-profile-to-private';
+
+// Says the author has already been asked to check their profile visibility on an issue.
+const ASSIGN_HISTORY_UNKNOWN_MARKER = author => `<!-- ASSIGN_HISTORY_UNKNOWN: ${author} -->`;
+
+const BOT_MESSAGE_ASSIGN_HISTORY_UNKNOWN = author =>
+  `${ASSIGN_HISTORY_UNKNOWN_MARKER(author)}\n\n` +
+  `Hi! 👋\n\n` +
+  `We couldn't see your GitHub activity, so **we haven't assigned you to this issue.** ` +
+  `This can happen when your profile is private. ` +
+  `[Check your profile visibility](${PROFILE_VISIBILITY_URL}), make your profile public, ` +
+  `then comment \`/assign\` again. 😊${GSOC_NOTE}`;
+
+const BOT_MESSAGE_ASSIGN_HISTORY_STILL_UNKNOWN =
+  `Hi! 👋\n\n` +
+  `We still couldn't see your GitHub activity, so **we haven't assigned you to this issue.** ` +
+  `We've let our team know, and a maintainer will have a look. 😊${GSOC_NOTE}`;
+
+// The contributor can't self-assign any issue until the cooldown of a sweep removal ends.
+const BOT_MESSAGE_ASSIGN_BLOCKED = (issueUrl, daysRemaining) =>
+  `Hi! 👋\n\n` +
+  `You were unassigned from ${issueUrl} for inactivity, so **you can't self-assign issues for ` +
+  `${daysRemaining} more day${daysRemaining !== 1 ? 's' : ''}.** ` +
+  `Once that ends, you can self-assign again.\n\n` +
+  `Visit [Contributing guidelines]` +
+  `(https://learningequality.org/contributing-to-our-open-code-base/)` +
+  ` to learn about the contributing process. 😊${GSOC_NOTE}`;
+
 const MERGE_THRESHOLD =
   `Self-assignment on this issue needs **${MIN_MERGED_PULL_REQUESTS} merged pull requests** ` +
   `in Learning Equality repositories`;
@@ -303,6 +333,10 @@ module.exports = {
   BOT_MESSAGE_HELP_WANTED_GUIDANCE,
   BOT_MESSAGE_ASSIGN_SUCCESS,
   BOT_MESSAGE_ASSIGN_CHECK_FAILED,
+  ASSIGN_HISTORY_UNKNOWN_MARKER,
+  BOT_MESSAGE_ASSIGN_HISTORY_UNKNOWN,
+  BOT_MESSAGE_ASSIGN_HISTORY_STILL_UNKNOWN,
+  BOT_MESSAGE_ASSIGN_BLOCKED,
   BOT_MESSAGE_ASSIGN_BELOW_MERGE_THRESHOLD,
   BOT_MESSAGE_ASSIGN_MERGE_COUNT_UNKNOWN,
   BOT_MESSAGE_KEYWORD_GOOD_FIRST_ISSUE,

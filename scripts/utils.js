@@ -185,6 +185,7 @@ async function hasRecentBotComment(
       repo,
       issue_number: issueNumber,
       since: oneHourAgo.toISOString(),
+      per_page: 100,
     });
     return (response.data || []).some(
       comment =>
@@ -492,14 +493,21 @@ async function deleteBotComments(issueNumber, botUsername, marker, owner, repo, 
 }
 
 /**
- * Finds recent unassignment events for a user across repos.
+ * Finds recent unassignment events for a user across repos, newest first.
  * Uses the search API to find candidate issues, then checks
  * timeline events for unassigned events within the cutoff.
+ *
+ * Returns { status, unassignments }. Search answers 422 for a user it cannot see: the status
+ * is then unknown. Any other failure gives failed. Otherwise it is read. Unless it is read,
+ * unassignments holds only what could be found.
  */
 async function getRecentUnassignments(username, daysAgo, owner, repos, github, core) {
   const usernameLower = username.toLowerCase();
   const cutoff = new Date(Date.now() - daysAgo * 24 * 60 * 60 * 1000);
   const since = cutoff.toISOString().split('T')[0];
+
+  let failed = false;
+  let unknown = false;
 
   const promises = repos.map(async repo => {
     const repoUnassignments = [];
@@ -531,33 +539,38 @@ async function getRecentUnassignments(username, daysAgo, owner, repos, github, c
                 issueUrl: issue.html_url,
                 issueTitle: issue.title,
                 unassignedAt: event.created_at,
+                unassignedBy: event.actor?.login,
               });
             }
           }
         } catch (tlError) {
+          failed = true;
           core.warning(`Failed to fetch timeline for ${repo}#${issue.number}: ${tlError.message}`);
         }
       }
     } catch (error) {
+      if (error.status === 422) {
+        unknown = true;
+      } else {
+        failed = true;
+      }
       core.warning(`Failed to search issues in ${repo}: ${error.message}`);
     }
     return repoUnassignments;
   });
 
   const results = await Promise.all(promises);
-  const unassignments = results.flat();
+  const unassignments = results
+    .flat()
+    .sort((a, b) => new Date(b.unassignedAt) - new Date(a.unassignedAt));
 
-  // Deduplicate by issueUrl, keeping the most recent unassignment event.
-  // A user could be assigned/unassigned multiple times on the same issue
-  // within the cooldown window, and each event should only count once.
-  const byIssue = new Map();
-  for (const u of unassignments) {
-    const existing = byIssue.get(u.issueUrl);
-    if (!existing || u.unassignedAt > existing.unassignedAt) {
-      byIssue.set(u.issueUrl, u);
-    }
+  let status = 'read';
+  if (failed) {
+    status = 'failed';
+  } else if (unknown) {
+    status = 'unknown';
   }
-  return [...byIssue.values()];
+  return { status, unassignments };
 }
 
 module.exports = {

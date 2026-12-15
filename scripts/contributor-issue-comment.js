@@ -13,6 +13,10 @@ const {
   BOT_MESSAGE_ALREADY_ASSIGNED,
   BOT_MESSAGE_ASSIGN_SUCCESS,
   BOT_MESSAGE_ASSIGN_CHECK_FAILED,
+  ASSIGN_HISTORY_UNKNOWN_MARKER,
+  BOT_MESSAGE_ASSIGN_HISTORY_UNKNOWN,
+  BOT_MESSAGE_ASSIGN_HISTORY_STILL_UNKNOWN,
+  BOT_MESSAGE_ASSIGN_BLOCKED,
   BOT_MESSAGE_ASSIGN_BELOW_MERGE_THRESHOLD,
   BOT_MESSAGE_ASSIGN_MERGE_COUNT_UNKNOWN,
   BOT_MESSAGE_KEYWORD_GOOD_FIRST_ISSUE,
@@ -54,6 +58,24 @@ function formatAuthorActivity(issues, pullRequests) {
   return `(${parts.join(' | ')})`;
 }
 
+function cooldownDaysRemaining(unassignment) {
+  const msPerDay = 24 * 60 * 60 * 1000;
+  const elapsedMs = Date.now() - new Date(unassignment.unassignedAt).getTime();
+  return Math.ceil((ASSIGN_COOLDOWN_DAYS * msPerDay - elapsedMs) / msPerDay);
+}
+
+/**
+ * The reply for a contributor the inactivity sweep removed within the cooldown, or null.
+ * The sweep is the only automation that unassigns, so the bot's removals are the sweep's.
+ * Expects the unassignments newest first.
+ */
+function selfAssignBlockReply(recentUnassignments) {
+  const removal = recentUnassignments.find(u => u.unassignedBy === LE_BOT_USERNAME);
+  return removal
+    ? BOT_MESSAGE_ASSIGN_BLOCKED(removal.issueUrl, cooldownDaysRemaining(removal))
+    : null;
+}
+
 // pendingIssue is the one assigned issue that has no pull request in review yet.
 function formatNoPullRequestMessage(pendingIssue) {
   return (
@@ -82,14 +104,10 @@ function formatAssignAtLimitMessage(assignedIssues, recentUnassignments) {
   }
 
   if (recentUnassignments.length > 0) {
-    const msPerDay = 24 * 60 * 60 * 1000;
-    const cooldownMs = ASSIGN_COOLDOWN_DAYS * msPerDay;
     message += '\n\n**Recently dropped issues (cooldown):**\n';
     message += recentUnassignments
       .map(u => {
-        const daysRemaining = Math.ceil(
-          (cooldownMs - (Date.now() - new Date(u.unassignedAt).getTime())) / msPerDay,
-        );
+        const daysRemaining = cooldownDaysRemaining(u);
         return `- ${u.issueUrl} (${daysRemaining} day${daysRemaining !== 1 ? 's' : ''} remaining)`;
       })
       .join('\n');
@@ -190,6 +208,63 @@ async function handleAssignCommand({
     return;
   }
 
+  // Removed by the inactivity sweep: no self-assignment anywhere until the cooldown ends
+  const { status: historyStatus, unassignments: recentUnassignments } =
+    await getRecentUnassignments(
+      commentAuthor,
+      ASSIGN_COOLDOWN_DAYS,
+      owner,
+      COMMUNITY_REPOS,
+      github,
+      core,
+    );
+  if (historyStatus === 'failed') {
+    await sendAssignReplyAndNotify(
+      issueNumber,
+      BOT_MESSAGE_ASSIGN_CHECK_FAILED,
+      '/assign rejected - unassignment history check failed',
+      ctx,
+    );
+    return;
+  }
+  if (historyStatus === 'unknown') {
+    const cooldownMs = ASSIGN_COOLDOWN_DAYS * 24 * 60 * 60 * 1000;
+    const isRepeat = await hasRecentBotComment(
+      issueNumber,
+      LE_BOT_USERNAME,
+      ASSIGN_HISTORY_UNKNOWN_MARKER(commentAuthor),
+      cooldownMs,
+      { github, context, core },
+    );
+    // Checking their profile visibility didn't help: a maintainer needs to have a look
+    if (isRepeat) {
+      core.setOutput(
+        'support_dev_message',
+        `${slackRequest} *was declined again because their GitHub activity is not visible. ` +
+          `Please have a look.*`,
+      );
+    }
+    await sendAssignReplyAndNotify(
+      issueNumber,
+      isRepeat
+        ? BOT_MESSAGE_ASSIGN_HISTORY_STILL_UNKNOWN
+        : BOT_MESSAGE_ASSIGN_HISTORY_UNKNOWN(commentAuthor),
+      '/assign rejected - history not visible',
+      ctx,
+    );
+    return;
+  }
+  const blockReply = selfAssignBlockReply(recentUnassignments);
+  if (blockReply) {
+    await sendAssignReplyAndNotify(
+      issueNumber,
+      blockReply,
+      '/assign rejected - removed for inactivity',
+      ctx,
+    );
+    return;
+  }
+
   // Without good first issue, self-assignment needs enough merged pull requests
   if (!isGoodFirstIssue) {
     const merged = await getMergedPullRequestCount(commentAuthor, owner, { github, core });
@@ -225,17 +300,15 @@ async function handleAssignCommand({
   // --- Limit check and assignment ---
 
   // Check cross-repo limits and cooldown
-  const [assignedIssues, recentUnassignments] = await Promise.all([
-    getIssues(commentAuthor, 'open', owner, COMMUNITY_REPOS, github, core, { strict: true }),
-    getRecentUnassignments(
-      commentAuthor,
-      ASSIGN_COOLDOWN_DAYS,
-      owner,
-      COMMUNITY_REPOS,
-      github,
-      core,
-    ),
-  ]);
+  const assignedIssues = await getIssues(
+    commentAuthor,
+    'open',
+    owner,
+    COMMUNITY_REPOS,
+    github,
+    core,
+    { strict: true },
+  );
 
   // Without the assigned issues, neither the limit nor the pull request gate can be checked
   if (!assignedIssues) {
@@ -248,9 +321,13 @@ async function handleAssignCommand({
     return;
   }
 
-  // Filter unassignments to exclude currently assigned issues
-  const assignedUrls = new Set(assignedIssues.map(i => i.html_url));
-  const filteredUnassignments = recentUnassignments.filter(u => !assignedUrls.has(u.issueUrl));
+  // An issue counts once, however often it was dropped, and not if it is assigned again
+  const countedUrls = new Set(assignedIssues.map(i => i.html_url));
+  const filteredUnassignments = recentUnassignments.filter(u => {
+    const isCounted = countedUrls.has(u.issueUrl);
+    countedUrls.add(u.issueUrl);
+    return !isCounted;
+  });
 
   const totalSlots = assignedIssues.length + filteredUnassignments.length;
 
@@ -332,6 +409,23 @@ async function shouldSendBotReply(
     return [true, BOT_MESSAGE_ISSUE_NOT_OPEN];
   }
 
+  // Keyword while blocked → say so instead of guiding to /assign. If the history can't be
+  // read, the usual reply stands: /assign checks it again.
+  if (isHelpWanted && isUnassigned && isAssignmentRequest) {
+    const { unassignments } = await getRecentUnassignments(
+      commentAuthor,
+      ASSIGN_COOLDOWN_DAYS,
+      owner,
+      COMMUNITY_REPOS,
+      github,
+      core,
+    );
+    const blockReply = selfAssignBlockReply(unassignments);
+    if (blockReply) {
+      return [true, blockReply];
+    }
+  }
+
   // Keyword on unassigned GFI → guide to /assign
   if (isHelpWanted && isGoodFirstIssue && isUnassigned && isAssignmentRequest) {
     return [true, BOT_MESSAGE_KEYWORD_GOOD_FIRST_ISSUE];
@@ -403,8 +497,9 @@ module.exports = async ({ github, context, core }) => {
 
     // Handle /assign command — early return skips normal flow.
     // This intentionally bypasses shouldContactSupport so
-    // /assign activity never reaches #support-dev (only
-    // #support-dev-notifications). See docs/community-automations.md.
+    // /assign activity reaches #support-dev only when a maintainer
+    // is needed, otherwise #support-dev-notifications.
+    // See docs/community-automations.md.
     const isAssignCommand = /\/assign\b/i.test(commentBody);
     if (isAssignCommand) {
       await handleAssignCommand({

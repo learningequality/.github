@@ -1,3 +1,4 @@
+const { ASSIGN_COOLDOWN_DAYS } = require('./constants');
 const {
   sweepIssueReviewLabels,
   closeIssuesMissingTemplate,
@@ -351,7 +352,7 @@ module.exports = async ({ github, context, core }) => {
           owner,
           repo,
           issue_number: issue.number,
-          body: `Automatically unassigning ${mentionList} due to no comments here, or updates on the associated pull request for 1 month. ${mentionList}, if you're still interested in this issue or already have work in progress, please message us here, and we'll assign you again. Thank you!`,
+          body: `Automatically unassigning ${mentionList} due to inactivity (no comments or updates) for 1 month. **You can't self-assign issues for the next ${ASSIGN_COOLDOWN_DAYS} days.** After that, you're welcome to pick up this or another issue. Thank you!`,
         });
         //console.log(`Added comment to issue #${issue.number}`);
 
