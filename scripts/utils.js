@@ -509,60 +509,66 @@ async function getRecentUnassignments(username, daysAgo, owner, repos, github, c
   let failed = false;
   let unknown = false;
 
-  const promises = repos.map(async repo => {
-    const repoUnassignments = [];
-    try {
-      const q = `involves:${username} repo:${owner}/${repo} is:issue updated:>=${since}`;
-      const issues = await github.paginate(github.rest.search.issuesAndPullRequests, {
-        q,
-        per_page: 100,
-      });
-
-      for (const issue of issues) {
-        try {
-          const events = await github.paginate(github.rest.issues.listEventsForTimeline, {
-            owner,
-            repo,
-            issue_number: issue.number,
-            per_page: 100,
-          });
-
-          for (const event of events) {
-            if (
-              event.event === 'unassigned' &&
-              event.assignee?.login?.toLowerCase() === usernameLower &&
-              new Date(event.created_at) >= cutoff
-            ) {
-              repoUnassignments.push({
-                repo,
-                issueNumber: issue.number,
-                issueUrl: issue.html_url,
-                issueTitle: issue.title,
-                unassignedAt: event.created_at,
-                unassignedBy: event.actor?.login,
-              });
-            }
-          }
-        } catch (tlError) {
+  const unassignments = [];
+  try {
+    // One search across the organization: a search per repository would soon use up the
+    // search rate limit, which all runs share.
+    const q = `involves:${username} org:${owner} is:issue updated:>=${since}`;
+    const found = await github.paginate(
+      github.rest.search.issuesAndPullRequests,
+      { q, per_page: 100 },
+      response => {
+        if (response.data.incomplete_results) {
           failed = true;
-          core.warning(`Failed to fetch timeline for ${repo}#${issue.number}: ${tlError.message}`);
+          core.warning(`Search for issues involving ${username} timed out with partial results`);
         }
-      }
-    } catch (error) {
-      if (error.status === 422) {
-        unknown = true;
-      } else {
-        failed = true;
-      }
-      core.warning(`Failed to search issues in ${repo}: ${error.message}`);
-    }
-    return repoUnassignments;
-  });
+        return response.data;
+      },
+    );
 
-  const results = await Promise.all(promises);
-  const unassignments = results
-    .flat()
-    .sort((a, b) => new Date(b.unassignedAt) - new Date(a.unassignedAt));
+    for (const issue of found) {
+      const repo = issue.repository_url.split('/').pop();
+      if (!repos.includes(repo)) {
+        continue;
+      }
+      try {
+        const events = await github.paginate(github.rest.issues.listEventsForTimeline, {
+          owner,
+          repo,
+          issue_number: issue.number,
+          per_page: 100,
+        });
+
+        for (const event of events) {
+          if (
+            event.event === 'unassigned' &&
+            event.assignee?.login?.toLowerCase() === usernameLower &&
+            new Date(event.created_at) >= cutoff
+          ) {
+            unassignments.push({
+              repo,
+              issueNumber: issue.number,
+              issueUrl: issue.html_url,
+              issueTitle: issue.title,
+              unassignedAt: event.created_at,
+              unassignedBy: event.actor?.login,
+            });
+          }
+        }
+      } catch (tlError) {
+        failed = true;
+        core.warning(`Failed to fetch timeline for ${repo}#${issue.number}: ${tlError.message}`);
+      }
+    }
+  } catch (error) {
+    if (error.status === 422) {
+      unknown = true;
+    } else {
+      failed = true;
+    }
+    core.warning(`Failed to search issues involving ${username}: ${error.message}`);
+  }
+  unassignments.sort((a, b) => new Date(b.unassignedAt) - new Date(a.unassignedAt));
 
   let status = 'read';
   if (failed) {

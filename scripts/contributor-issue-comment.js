@@ -61,7 +61,8 @@ function formatAuthorActivity(issues, pullRequests) {
 function cooldownDaysRemaining(unassignment) {
   const msPerDay = 24 * 60 * 60 * 1000;
   const elapsedMs = Date.now() - new Date(unassignment.unassignedAt).getTime();
-  return Math.ceil((ASSIGN_COOLDOWN_DAYS * msPerDay - elapsedMs) / msPerDay);
+  // The cooldown can end while the history is being read, so never say 0 days
+  return Math.max(1, Math.ceil((ASSIGN_COOLDOWN_DAYS * msPerDay - elapsedMs) / msPerDay));
 }
 
 /**

@@ -74,7 +74,8 @@ function fakeCore() {
  * unassigned: the author's removals, as { number, repo, by, daysAgo }, where by defaults
  *   to a maintainer and daysAgo to 0.
  * history: 'private' makes the unassignment search answer 422, 'error' makes it answer 500,
- *   and 'timeline' makes reading an issue's timeline raise.
+ *   'incomplete' makes it time out with partial results, and 'timeline' makes reading an
+ *   issue's timeline raise.
  * failIssues / failPullRequests / failLinks: make those lookups raise.
  * labels: the labels on the issue being commented on.
  * merged: the author's merged pull request count, or 'private' for a 422, or 'error' for a 500.
@@ -90,10 +91,19 @@ function fakeGithub({
   failPullRequests = false,
   failLinks = false,
 } = {}) {
-  const calls = { comments: [], assigned: [], linkLookups: [], mergedQueries: [] };
+  const calls = {
+    comments: [],
+    assigned: [],
+    linkLookups: [],
+    mergedQueries: [],
+    historyQueries: [],
+  };
   return {
     calls,
-    paginate: async (fn, params) => fn(params),
+    paginate: async (fn, params, mapFn) => {
+      const data = await fn(params);
+      return mapFn ? mapFn({ data }) : data;
+    },
     graphql: async (query, { owner, repo, number }) => {
       calls.linkLookups.push({ owner, repo, number });
       if (failLinks) {
@@ -161,20 +171,20 @@ function fakeGithub({
             }
             return { data: { total_count: merged } };
           }
+          calls.historyQueries.push(q);
           if (history === 'private') {
             throw Object.assign(new Error('Validation Failed'), { status: 422 });
           }
           if (history === 'error') {
             throw Object.assign(new Error('Server Error'), { status: 500 });
           }
-          const numbers = unassigned
-            .filter(issue => q.includes(`repo:${OWNER}/${issue.repo} `))
-            .map(issue => issue.number);
-          const repo = q.match(/repo:[^/]+\/(\S+)/)[1];
-          return [...new Set(numbers)].map(number => ({
+          const issues = new Map(unassigned.map(i => [issueUrl(i.number, i.repo), i]));
+          const found = [...issues].map(([html_url, { number, repo }]) => ({
             number,
-            html_url: issueUrl(number, repo),
+            html_url,
+            repository_url: `https://api.github.com/repos/${OWNER}/${repo}`,
           }));
+          return Object.assign(found, { incomplete_results: history === 'incomplete' });
         },
       },
       pulls: {
@@ -533,6 +543,34 @@ test('the latest sweep removal sets the days left', async () => {
   assert.match(body, /for 6 more days\./);
 });
 
+test('a cooldown that ends while the history is read still says 1 day', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const github = fakeGithub({ unassigned: [sweptFrom(9, REPO, ASSIGN_COOLDOWN_DAYS)] });
+  const { listEventsForTimeline } = github.rest.issues;
+  github.rest.issues.listEventsForTimeline = async params => {
+    const events = await listEventsForTimeline(params);
+    t.mock.timers.tick(1000);
+    return events;
+  };
+  await assign(github);
+
+  assert.match(github.calls.comments[0].body, /for 1 more day\./);
+});
+
+test('the history of all community repos takes one search', async () => {
+  const github = fakeGithub();
+  await assign(github);
+
+  assert.equal(github.calls.historyQueries.length, 1);
+});
+
+test('a removal outside the community repos does not block', async () => {
+  const github = fakeGithub({ unassigned: [sweptFrom(9, 'not-a-community-repo')] });
+  await assign(github);
+
+  assert.deepEqual(github.calls.assigned, [AUTHOR]);
+});
+
 test('the block lifts once the cooldown ends', async () => {
   const github = fakeGithub({ unassigned: [sweptFrom(9, REPO, ASSIGN_COOLDOWN_DAYS + 1)] });
   await assign(github);
@@ -594,7 +632,7 @@ test('an issue dropped twice counts once toward the limit', async () => {
   assert.deepEqual(github.calls.assigned, [AUTHOR]);
 });
 
-for (const history of ['error', 'timeline']) {
+for (const history of ['error', 'timeline', 'incomplete']) {
   test(`an unassignment history lookup failing with ${history} asks to try again`, async () => {
     const github = fakeGithub({ unassigned: [{ number: 9, repo: REPO }], history });
     await assign(github);
