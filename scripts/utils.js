@@ -526,10 +526,10 @@ async function getRecentUnassignments(username, daysAgo, owner, repos, github, c
       },
     );
 
-    for (const issue of found) {
+    const lookups = found.map(async issue => {
       const repo = issue.repository_url.split('/').pop();
       if (!repos.includes(repo)) {
-        continue;
+        return;
       }
       try {
         const events = await github.paginate(github.rest.issues.listEventsForTimeline, {
@@ -559,7 +559,8 @@ async function getRecentUnassignments(username, daysAgo, owner, repos, github, c
         failed = true;
         core.warning(`Failed to fetch timeline for ${repo}#${issue.number}: ${tlError.message}`);
       }
-    }
+    });
+    await Promise.all(lookups);
   } catch (error) {
     if (error.status === 422) {
       unknown = true;

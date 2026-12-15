@@ -18,7 +18,6 @@ const {
   BOT_MESSAGE_ASSIGN_HISTORY_STILL_UNKNOWN,
   BOT_MESSAGE_ASSIGN_BLOCKED,
   BOT_MESSAGE_ASSIGN_BELOW_MERGE_THRESHOLD,
-  BOT_MESSAGE_ASSIGN_MERGE_COUNT_UNKNOWN,
   BOT_MESSAGE_KEYWORD_GOOD_FIRST_ISSUE,
   BOT_MESSAGE_KEYWORD_HELP_WANTED,
   COMMUNITY_REPOS,
@@ -269,20 +268,12 @@ async function handleAssignCommand({
   // Without good first issue, self-assignment needs enough merged pull requests
   if (!isGoodFirstIssue) {
     const merged = await getMergedPullRequestCount(commentAuthor, owner, { github, core });
-    if (merged.status === 'failed') {
+    // Hidden activity is already declined by the history check above
+    if (merged.status !== 'counted') {
       await sendAssignReplyAndNotify(
         issueNumber,
         BOT_MESSAGE_ASSIGN_CHECK_FAILED,
         '/assign rejected - merge count check failed',
-        ctx,
-      );
-      return;
-    }
-    if (merged.status === 'unknown') {
-      await sendAssignReplyAndNotify(
-        issueNumber,
-        BOT_MESSAGE_ASSIGN_MERGE_COUNT_UNKNOWN,
-        '/assign rejected - merge count unknown',
         ctx,
       );
       return;

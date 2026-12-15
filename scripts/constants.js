@@ -188,7 +188,6 @@ const BOT_MESSAGE_ASSIGN_HISTORY_STILL_UNKNOWN =
   `We still couldn't see your GitHub activity, so **we haven't assigned you to this issue.** ` +
   `We've let our team know, and a maintainer will have a look. 😊${GSOC_NOTE}`;
 
-// The contributor can't self-assign any issue until the cooldown of a sweep removal ends.
 const BOT_MESSAGE_ASSIGN_BLOCKED = (issueUrl, daysRemaining) =>
   `Hi! 👋\n\n` +
   `You were unassigned from ${issueUrl} for inactivity, so **you can't self-assign issues for ` +
@@ -208,12 +207,6 @@ const BOT_MESSAGE_ASSIGN_BELOW_MERGE_THRESHOLD = count =>
   `**Comment to say you'd like to work on it**, and a maintainer will follow up.\n\n` +
   `To build up merged pull requests, look for [good first issues](${GOOD_FIRST_ISSUES_URL}), ` +
   `which anyone can self-assign. 😊${GSOC_NOTE}`;
-
-const BOT_MESSAGE_ASSIGN_MERGE_COUNT_UNKNOWN =
-  `Hi! 👋\n\n` +
-  `${MERGE_THRESHOLD}, but **we couldn't read your contribution history**, ` +
-  `so we haven't assigned you. **Comment to say you'd like to work on it**, ` +
-  `and a maintainer can assign it to you. 😊${GSOC_NOTE}`;
 
 // count is null when the merged pull request count could not be read.
 const BOT_MESSAGE_KEYWORD_HELP_WANTED = count =>
@@ -338,7 +331,6 @@ module.exports = {
   BOT_MESSAGE_ASSIGN_HISTORY_STILL_UNKNOWN,
   BOT_MESSAGE_ASSIGN_BLOCKED,
   BOT_MESSAGE_ASSIGN_BELOW_MERGE_THRESHOLD,
-  BOT_MESSAGE_ASSIGN_MERGE_COUNT_UNKNOWN,
   BOT_MESSAGE_KEYWORD_GOOD_FIRST_ISSUE,
   BOT_MESSAGE_KEYWORD_HELP_WANTED,
   BOT_MESSAGE_PULL_REQUEST,

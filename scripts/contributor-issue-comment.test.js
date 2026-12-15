@@ -10,7 +10,6 @@ const {
   MIN_MERGED_PULL_REQUESTS,
   BOT_MESSAGE_ASSIGN_SUCCESS,
   BOT_MESSAGE_ASSIGN_CHECK_FAILED,
-  BOT_MESSAGE_ASSIGN_MERGE_COUNT_UNKNOWN,
   BOT_MESSAGE_ALREADY_ASSIGNED,
   BOT_MESSAGE_ISSUE_NOT_OPEN,
   BOT_MESSAGE_KEYWORD_GOOD_FIRST_ISSUE,
@@ -418,16 +417,13 @@ for (const merged of [0, 2]) {
   });
 }
 
-test('a help wanted issue declines with no count when activity is private', async () => {
+test('an unreadable merge count asks to try again', async () => {
   const github = fakeGithub({ labels: HELP_WANTED_ONLY, merged: 'private' });
   const core = await assign(github);
 
   assert.deepEqual(github.calls.assigned, []);
-  const { body } = github.calls.comments[0];
-  assert.equal(body, BOT_MESSAGE_ASSIGN_MERGE_COUNT_UNKNOWN);
-  assert.doesNotMatch(body, /we can see/);
-  assert.match(body, /maintainer/);
-  assert.match(core.outputs.support_dev_notifications_bot, /merge count unknown/);
+  assert.equal(github.calls.comments[0].body, BOT_MESSAGE_ASSIGN_CHECK_FAILED);
+  assert.match(core.outputs.support_dev_notifications_bot, /merge count check failed/);
 });
 
 test('a failed merge count lookup asks to try again', async () => {
