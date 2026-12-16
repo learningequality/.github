@@ -582,6 +582,7 @@ async function getRecentUnassignments(username, daysAgo, owner, repos, github, c
 
 module.exports = {
   isContributor,
+  isMaintainer,
   isCloseContributor,
   isBot,
   sendBotMessage,
