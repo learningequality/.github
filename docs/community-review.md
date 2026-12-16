@@ -23,7 +23,8 @@ _If you notice any inappropriate behavior, contact us at [contributors@learninge
 
 #### Code
 
-- ✅ **High-level approach.** If you were implementing it, would you use the same strategy? Can you spot any improvements?
+- ✅ **Architecture.** If you were implementing it, would you use the same strategy? Can you spot any improvements?
+- ✅ **Maintainability.** Is the solution comprehensible, not overcomplicated, and maintainable?
 - ✅ **Security.** Are there any unexpected changes committed? Any vulnerabilities?
 - ✅ **Performance.** Can you spot any performance bottlenecks and suggest a better-optimized solution?
 
