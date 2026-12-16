@@ -50,6 +50,8 @@ async function run(github) {
   return core;
 }
 
+const SUMMARY_FINDING = { body: 'CI passing.\n\n- **suggestion:** rename X' };
+
 // Each case: [what it shows, the fake's options]
 const REMOVED = [
   ['no pull request since the assignment', {}],
@@ -106,6 +108,37 @@ const REMOVED = [
           reviews: [
             review(MAINTAINER, 'a', OVERDUE, CHANGES),
             review(MAINTAINER, 'a', 1, { body: 'Any update?' }),
+          ],
+        }),
+      ],
+    },
+  ],
+  [
+    "a maintainer's feedback given only in the review summary",
+    {
+      pullRequests: [
+        pullRequest({ reviews: [review(MAINTAINER, 'a', OVERDUE, { body: 'Please rename X' })] }),
+      ],
+    },
+  ],
+  [
+    'a finding rtibblesbot gave only in the review summary',
+    {
+      pullRequests: [
+        pullRequest({
+          reviews: [review(RTIBBLESBOT_USERNAME, 'a', OVERDUE, SUMMARY_FINDING)],
+        }),
+      ],
+    },
+  ],
+  [
+    'changes rtibblesbot requested, then its reply in a thread',
+    {
+      pullRequests: [
+        pullRequest({
+          reviews: [
+            review(RTIBBLESBOT_USERNAME, 'a', OVERDUE, CHANGES),
+            review(RTIBBLESBOT_USERNAME, 'a', RECENT, { replies: 1 }),
           ],
         }),
       ],
@@ -183,6 +216,62 @@ const REMOVED = [
 ];
 
 const KEPT = [
+  ['a new assignment after an old one', { assigned: { [ASSIGNEE]: [LONG_AGO, RECENT] } }],
+  [
+    'a finding left open again in a recent review, after a commit',
+    {
+      pullRequests: [
+        pullRequest({
+          commits: [commit('a', LONG_AGO), commit('b', OVERDUE + 2)],
+          reviews: [
+            review(RTIBBLESBOT_USERNAME, 'a', LONG_AGO - 1, { inline: 1 }),
+            review(RTIBBLESBOT_USERNAME, 'b', RECENT, { body: '1 still open' }),
+          ],
+          threads: [finding('a', LONG_AGO - 1)],
+        }),
+      ],
+    },
+  ],
+  [
+    'two pull requests with unanswered feedback, one of it recent',
+    {
+      pullRequests: [
+        pullRequest({ number: 20, reviews: [review(MAINTAINER, 'a', OVERDUE, CHANGES)] }),
+        pullRequest({ number: 21, reviews: [review(MAINTAINER, 'a', RECENT, CHANGES)] }),
+      ],
+    },
+  ],
+  [
+    "a maintainer's dismissed review",
+    {
+      pullRequests: [
+        pullRequest({
+          reviews: [review(MAINTAINER, 'a', OVERDUE, { state: 'DISMISSED', body: 'Please fix' })],
+        }),
+      ],
+    },
+  ],
+  [
+    'a finding in the summary of rtibblesbot, answered by a commit',
+    {
+      pullRequests: [
+        pullRequest({
+          commits: [commit('a', LONG_AGO), commit('b', OVERDUE)],
+          reviews: [review(RTIBBLESBOT_USERNAME, 'a', OVERDUE + 2, SUMMARY_FINDING)],
+        }),
+      ],
+    },
+  ],
+  [
+    'only praise in the summary of rtibblesbot',
+    {
+      pullRequests: [
+        pullRequest({
+          reviews: [review(RTIBBLESBOT_USERNAME, 'a', OVERDUE, { body: '- **praise:** tidy' })],
+        }),
+      ],
+    },
+  ],
   ['a recent assignment', { assigned: { [ASSIGNEE]: RECENT } }],
   [
     'a recent assignment, on a pull request with old feedback',
@@ -314,7 +403,7 @@ const KEPT = [
         pullRequest({
           reviews: [
             review(RTIBBLESBOT_USERNAME, 'a', OVERDUE + 2, CHANGES),
-            review(RTIBBLESBOT_USERNAME, 'a', OVERDUE),
+            review(RTIBBLESBOT_USERNAME, 'a', OVERDUE, { body: 'No findings.' }),
           ],
         }),
       ],
@@ -391,6 +480,7 @@ const KEPT = [
   ['comments that cannot be read', { failing: 'comments', warnings: 1 }],
   ['an organization member', { assigned: { [MAINTAINER]: LONG_AGO } }],
   ['activity that cannot be read', { failing: 'activity', warnings: 1 }],
+  ['too many linked pull requests to read', { failing: 'pagination', warnings: 1 }],
   ['a membership that cannot be read', { failing: 'membership', warnings: 1 }],
   [
     'a reviewer whose team cannot be read',

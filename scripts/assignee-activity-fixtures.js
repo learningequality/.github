@@ -51,7 +51,8 @@ const finding = (oid, days, { label = 'nitpick', resolvedBy = null } = {}) => ({
         author: { login: RTIBBLESBOT_USERNAME },
         body: `**${label}:** something`,
         originalCommit: { oid },
-        pullRequestReview: { submittedAt: daysAgo(days) },
+        // Just before the review made for the same day, which reads the clock separately
+        pullRequestReview: { submittedAt: daysAgo(days + 0.001) },
       },
     ],
   },
@@ -94,8 +95,9 @@ const reminderComment = (days, { assignee = ASSIGNEE, login = LE_BOT_USERNAME } 
 const httpError = status => Object.assign(new Error(`HTTP ${status}`), { status });
 
 /**
- * assigned: days since each login was assigned. members: organization members.
- * failing: what to fail, of 'activity', 'membership', 'team', 'close', 'comment' and 'comments'.
+ * assigned: days since each login was assigned, or a list of them. members: organization members.
+ * failing: what to fail, of 'activity', 'pagination', 'membership', 'team', 'close', 'comment' and
+ * 'comments'.
  */
 function fakeGithub({
   assigned = { [ASSIGNEE]: LONG_AGO },
@@ -123,13 +125,12 @@ function fakeGithub({
           repository: {
             issue: {
               timelineItems: {
-                nodes: Object.entries(assigned).map(([login, days]) => ({
-                  createdAt: daysAgo(days),
-                  assignee: { login },
-                })),
+                nodes: Object.entries(assigned).flatMap(([login, days]) =>
+                  [].concat(days).map(day => ({ createdAt: daysAgo(day), assignee: { login } })),
+                ),
               },
               closedByPullRequestsReferences: {
-                pageInfo: { hasNextPage: false },
+                pageInfo: { hasNextPage: failing === 'pagination' },
                 nodes: pullRequests,
               },
             },

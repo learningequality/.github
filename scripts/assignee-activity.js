@@ -124,6 +124,9 @@ const PULL_REQUEST_QUERY = `
 
 const PRAISE = /^\s*\*\*praise\b/i;
 
+// A finding rtibblesbot could not tie to a line of the diff is only in the body of its review
+const FINDING_IN_BODY = /\*\*(blocking|suggestion|nitpick|pre-existing)\b/i;
+
 const isSame = (login, other) => login?.toLowerCase() === other.toLowerCase();
 
 const latest = dates => new Date(Math.max(...dates.map(date => new Date(date).getTime())));
@@ -248,9 +251,15 @@ function activityReader({ github, context }) {
       if (isBot) {
         const asksForChanges =
           review.state === 'CHANGES_REQUESTED' ||
+          FINDING_IN_BODY.test(review.body) ||
           findings.some(raisedAt => raisedAt <= submittedAt);
-        // A review that leaves nothing open answers the bot's earlier ones, not a maintainer's
-        botReview = asksForChanges ? (botReview ?? review) : null;
+        if (asksForChanges) {
+          botReview = botReview ?? review;
+        } else if (review.body) {
+          // A review that leaves nothing open answers the bot's earlier ones, not a maintainer's.
+          // One without a body is only a reply in a thread.
+          botReview = null;
+        }
       } else if (review.author && (await isKnownMaintainer(review.author.login))) {
         const hasNewComments = review.comments.nodes.some(({ replyTo }) => !replyTo);
         if (review.state === 'APPROVED' && !hasNewComments) {
@@ -369,7 +378,7 @@ async function findInactiveAssignees(owner, repo, { github, context, core }, at 
         }
       } catch (error) {
         core.warning(
-          `Skipping ${login} on #${issue.number}, as their activity could not be read: ` +
+          `Skipping ${login} on #${issue.number}, as their activity or membership could not be read: ` +
             error.message,
         );
       }
