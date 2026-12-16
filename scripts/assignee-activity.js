@@ -1,6 +1,6 @@
 // See docs/community-automations.md
 
-const { BOT_USERNAMES, RTIBBLESBOT_USERNAME } = require('./constants');
+const { BOT_USERNAMES, INACTIVITY_DAYS, RTIBBLESBOT_USERNAME } = require('./constants');
 const { isMaintainer } = require('./utils');
 
 const ISSUE_QUERY = `
@@ -79,6 +79,7 @@ const PULL_REQUEST_QUERY = `
             }
             state
             body
+            url
             submittedAt
             commit {
               oid
@@ -156,11 +157,75 @@ function openFindings(pullRequest, assignee) {
     .map(({ comments }) => new Date(comments.nodes[0].pullRequestReview.submittedAt));
 }
 
+async function getAllIssues(github, owner, repo) {
+  const allIssues = [];
+  let page = 1;
+  const perPage = 100;
+
+  // eslint-disable-next-line no-constant-condition
+  while (true) {
+    //console.log(`Fetching page ${page} of issues...`);
+
+    try {
+      const response = await github.rest.issues.listForRepo({
+        owner,
+        repo,
+        state: 'open',
+        per_page: perPage,
+        page: page,
+        filter: 'all',
+        pulls: false,
+      });
+
+      const issues = response.data.filter(issue => !issue.pull_request);
+
+      if (issues.length === 0) {
+        break; // No more issues to fetch
+      }
+
+      allIssues.push(...issues);
+      //console.log(`Fetched ${issues.length} issues (excluding PRs) from page ${page}`);
+
+      if (issues.length < perPage) {
+        break; // Last page has fewer items than perPage
+      }
+
+      page++;
+    } catch (error) {
+      // eslint-disable-next-line no-console
+      console.error(`Error fetching issues page ${page}:`, error);
+      break;
+    }
+  }
+
+  //console.log(`Total issues fetched (excluding PRs): ${allIssues.length}`);
+  return allIssues;
+}
+
+/**
+ * Whether the user is the repository owner or an organization member. Throws when that cannot be
+ * established, so that a failed lookup never unassigns a member.
+ */
+async function isMember(owner, username, github) {
+  if (username === owner) {
+    return true;
+  }
+  try {
+    await github.rest.orgs.getMembershipForUser({ org: owner, username });
+    return true;
+  } catch (error) {
+    if (error.status === 404) {
+      return false;
+    }
+    throw error;
+  }
+}
+
 /**
  * Reads how long assignees have gone without progress. The measure is their commits: comments,
  * theirs or anyone else's, change nothing.
  */
-module.exports = ({ github, context }) => {
+function activityReader({ github, context }) {
   const maintainers = new Map();
 
   const isKnownMaintainer = async login => {
@@ -287,4 +352,43 @@ module.exports = ({ github, context }) => {
   }
 
   return { getClock };
-};
+}
+
+/**
+ * Finds the assignees who will have gone INACTIVITY_DAYS without progress at the given time, now
+ * unless told otherwise. Returns a list of { issue, inactive }, where inactive holds the login and
+ * the clock of each. Members are exempt, and an assignee whose clock cannot be read is skipped.
+ *
+ * It reads every clock before the caller acts: closing a pull request restarts the clock of any
+ * other issue it is linked to.
+ */
+async function findInactiveAssignees(owner, repo, { github, context, core }, at = Date.now()) {
+  const thresholdMs = INACTIVITY_DAYS * 24 * 60 * 60 * 1000;
+  const { getClock } = activityReader({ github, context });
+  const found = [];
+  for (const issue of await getAllIssues(github, owner, repo)) {
+    const inactive = [];
+    for (const { login, site_admin } of issue.assignees || []) {
+      try {
+        if (site_admin || (await isMember(owner, login, github))) {
+          continue;
+        }
+        const clock = await getClock(owner, repo, issue.number, login);
+        if (clock.startedAt && at - clock.startedAt >= thresholdMs) {
+          inactive.push({ login, ...clock });
+        }
+      } catch (error) {
+        core.warning(
+          `Skipping ${login} on #${issue.number}, as their activity could not be read: ` +
+            error.message,
+        );
+      }
+    }
+    if (inactive.length > 0) {
+      found.push({ issue, inactive });
+    }
+  }
+  return found;
+}
+
+module.exports = { findInactiveAssignees };

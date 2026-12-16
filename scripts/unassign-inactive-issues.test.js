@@ -3,171 +3,27 @@ const assert = require('node:assert/strict');
 
 const sweep = require('./unassign-inactive-issues');
 const {
+  ASSIGNEE,
+  CHANGES,
+  ISSUE,
+  ISSUE_URL,
+  LONG_AGO,
+  MAINTAINER,
+  OVERDUE,
+  OWNER,
+  RECENT,
+  REPO,
+  commit,
+  fakeGithub,
+  finding,
+  pullRequest,
+  review,
+} = require('./assignee-activity-fixtures');
+const {
   BOT_MESSAGE_PULL_REQUEST_INACTIVE_CLOSED,
   BOT_MESSAGE_UNASSIGNED,
-  INACTIVITY_DAYS,
   RTIBBLESBOT_USERNAME,
 } = require('./constants');
-
-const OWNER = 'learningequality';
-const REPO = 'kolibri';
-const ISSUE = 10;
-const ISSUE_URL = `https://github.com/${OWNER}/${REPO}/issues/${ISSUE}`;
-const ASSIGNEE = 'contributor';
-const MAINTAINER = 'maintainer';
-const LONG_AGO = INACTIVITY_DAYS * 3;
-const OVERDUE = INACTIVITY_DAYS + 1;
-const RECENT = INACTIVITY_DAYS - 1;
-
-const daysAgo = days => new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
-
-const commit = (oid, days, login = ASSIGNEE) => ({
-  commit: { oid, committedDate: daysAgo(days), author: { user: login && { login } } },
-});
-
-// inline: new inline comments. replies: replies in existing threads.
-const review = (
-  login,
-  oid,
-  days,
-  { state = 'COMMENTED', body = '', inline = 0, replies = 0 } = {},
-) => ({
-  author: { login },
-  state,
-  body,
-  submittedAt: daysAgo(days),
-  commit: oid && { oid },
-  comments: {
-    nodes: [...Array(inline).fill({ replyTo: null }), ...Array(replies).fill({ replyTo: {} })],
-  },
-});
-
-// A thread rtibblesbot opened in a review of the given commit, the given days ago
-const finding = (oid, days, { label = 'nitpick', resolvedBy = null } = {}) => ({
-  isResolved: Boolean(resolvedBy),
-  resolvedBy: resolvedBy && { login: resolvedBy },
-  comments: {
-    nodes: [
-      {
-        author: { login: RTIBBLESBOT_USERNAME },
-        body: `**${label}:** something`,
-        originalCommit: { oid },
-        pullRequestReview: { submittedAt: daysAgo(days) },
-      },
-    ],
-  },
-});
-
-const pullRequest = ({
-  number = 20,
-  author = ASSIGNEE,
-  state = 'OPEN',
-  isDraft = false,
-  created = LONG_AGO,
-  closed = null,
-  commits = [commit('a', LONG_AGO)],
-  reviews = [],
-  threads = [],
-  draftedOrReopened = null,
-} = {}) => ({
-  number,
-  url: `https://github.com/${OWNER}/${REPO}/pull/${number}`,
-  state,
-  isDraft,
-  createdAt: daysAgo(created),
-  closedAt: closed === null ? null : daysAgo(closed),
-  author: { login: author },
-  repository: { name: REPO, owner: { login: OWNER } },
-  commits: { nodes: commits },
-  reviews: { nodes: reviews },
-  reviewThreads: { nodes: threads },
-  timelineItems: {
-    nodes: draftedOrReopened === null ? [] : [{ createdAt: daysAgo(draftedOrReopened) }],
-  },
-});
-
-const httpError = status => Object.assign(new Error(`HTTP ${status}`), { status });
-
-/**
- * assigned: days since each login was assigned. members: organization members.
- * failing: what to fail, of 'activity', 'membership', 'team' and 'close'.
- */
-function fakeGithub({
-  assigned = { [ASSIGNEE]: LONG_AGO },
-  pullRequests = [],
-  members = [MAINTAINER],
-  failing = null,
-  issueNumbers = [ISSUE],
-} = {}) {
-  const calls = { unassigned: [], comments: [], closed: [], teamLookups: 0 };
-  const issues = issueNumbers.map(number => ({
-    number,
-    html_url: `https://github.com/${OWNER}/${REPO}/issues/${number}`,
-    // Other people's comments keep the issue itself active
-    updated_at: daysAgo(0),
-    assignees: Object.keys(assigned).map(login => ({ login })),
-  }));
-  return {
-    calls,
-    paginate: async (fn, params) => (await fn(params)).data,
-    graphql: async (query, variables) => {
-      if (failing === 'activity') throw httpError(502);
-      if (query.includes('issue(number')) {
-        return {
-          repository: {
-            issue: {
-              timelineItems: {
-                nodes: Object.entries(assigned).map(([login, days]) => ({
-                  createdAt: daysAgo(days),
-                  assignee: { login },
-                })),
-              },
-              closedByPullRequestsReferences: {
-                pageInfo: { hasNextPage: false },
-                nodes: pullRequests,
-              },
-            },
-          },
-        };
-      }
-      return { repository: { pullRequest: pullRequests.find(p => p.number === variables.number) } };
-    },
-    rest: {
-      repos: { get: async () => ({ data: { owner: { login: OWNER } } }) },
-      orgs: {
-        getMembershipForUser: async ({ username }) => {
-          if (failing === 'membership') throw httpError(500);
-          if (!members.includes(username)) throw httpError(404);
-          return { data: { state: 'active' } };
-        },
-      },
-      teams: {
-        getMembershipForUserInOrg: async ({ username }) => {
-          calls.teamLookups++;
-          if (failing === 'team') throw httpError(500);
-          if (username !== MAINTAINER) throw httpError(404);
-          return { data: { state: 'active' } };
-        },
-      },
-      issues: {
-        listForRepo: async ({ labels }) => ({ data: labels ? [] : issues }),
-        removeAssignees: async ({ assignees }) => calls.unassigned.push(...assignees),
-        createComment: async ({ issue_number, body }) => {
-          calls.comments.push({ number: issue_number, body });
-          return { data: { html_url: 'https://github.com/comment' } };
-        },
-      },
-      pulls: {
-        update: async ({ pull_number, state }) => {
-          if (failing === 'close') throw httpError(403);
-          calls.closed.push({ number: pull_number, state });
-          const closing = pullRequests.find(p => p.number === pull_number);
-          Object.assign(closing, { state: 'CLOSED', closedAt: daysAgo(0) });
-        },
-      },
-    },
-  };
-}
 
 async function run(github) {
   const core = {
@@ -186,8 +42,6 @@ async function run(github) {
   await sweep({ github, context, core });
   return core;
 }
-
-const CHANGES = { state: 'CHANGES_REQUESTED', body: 'Please fix' };
 
 // Each case: [what it shows, the fake's options]
 const REMOVED = [

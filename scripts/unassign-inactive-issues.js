@@ -1,9 +1,5 @@
-const {
-  BOT_MESSAGE_PULL_REQUEST_INACTIVE_CLOSED,
-  BOT_MESSAGE_UNASSIGNED,
-  INACTIVITY_DAYS,
-} = require('./constants');
-const assigneeActivity = require('./assignee-activity');
+const { BOT_MESSAGE_PULL_REQUEST_INACTIVE_CLOSED, BOT_MESSAGE_UNASSIGNED } = require('./constants');
+const { findInactiveAssignees } = require('./assignee-activity');
 const { applyLink } = require('./pull-request-link');
 const {
   sweepIssueReviewLabels,
@@ -46,70 +42,6 @@ const formatUnassignments = unassignments => {
     .join(', ');
 };
 
-async function getAllIssues(github, owner, repo) {
-  const allIssues = [];
-  let page = 1;
-  const perPage = 100;
-
-  // eslint-disable-next-line no-constant-condition
-  while (true) {
-    //console.log(`Fetching page ${page} of issues...`);
-
-    try {
-      const response = await github.rest.issues.listForRepo({
-        owner,
-        repo,
-        state: 'open',
-        per_page: perPage,
-        page: page,
-        filter: 'all',
-        pulls: false,
-      });
-
-      const issues = response.data.filter(issue => !issue.pull_request);
-
-      if (issues.length === 0) {
-        break; // No more issues to fetch
-      }
-
-      allIssues.push(...issues);
-      //console.log(`Fetched ${issues.length} issues (excluding PRs) from page ${page}`);
-
-      if (issues.length < perPage) {
-        break; // Last page has fewer items than perPage
-      }
-
-      page++;
-    } catch (error) {
-      // eslint-disable-next-line no-console
-      console.error(`Error fetching issues page ${page}:`, error);
-      break;
-    }
-  }
-
-  //console.log(`Total issues fetched (excluding PRs): ${allIssues.length}`);
-  return allIssues;
-}
-
-/**
- * Whether the user is the repository owner or an organization member. Throws when that cannot be
- * established, so that a failed lookup never unassigns a member.
- */
-async function isMember(owner, username, github) {
-  if (username === owner) {
-    return true;
-  }
-  try {
-    await github.rest.orgs.getMembershipForUser({ org: owner, username });
-    return true;
-  } catch (error) {
-    if (error.status === 404) {
-      return false;
-    }
-    throw error;
-  }
-}
-
 /**
  * Closes the pull requests of an unassigned contributor. Returns the ones it closed.
  */
@@ -137,8 +69,6 @@ async function closePullRequests(pullRequests, assignee, issueUrl, { github, cor
 module.exports = async ({ github, context, core }) => {
   try {
     const unassignments = [];
-    const inactivityThresholdMs = INACTIVITY_DAYS * 24 * 60 * 60 * 1000;
-    const { getClock } = assigneeActivity({ github, context });
 
     const [owner, repo] = context.payload.repository.full_name.split('/');
     //console.log(`Processing repository: ${owner}/${repo}`);
@@ -167,55 +97,7 @@ module.exports = async ({ github, context, core }) => {
     await closeIssuesMissingTemplate(owner, repo, { github, core });
     await closeUnlinkedPullRequests(owner, repo, { github, context, core });
 
-    const issues = await getAllIssues(github, owner, repo);
-    //console.log(`Processing ${issues.length} open issues`);
-
-    // Read every clock before acting: closing a pull request restarts the clock of any other
-    // issue it is linked to.
-    const inactiveByIssue = [];
-    for (const issue of issues) {
-      if (!issue || !issue.number) {
-        // eslint-disable-next-line no-console
-        console.error('Skipping invalid issue:', issue);
-        continue;
-      }
-
-      //console.log(`\nProcessing issue #${issue.number}`);
-      // console.log('Issue data:', {
-      //   number: issue.number,
-      //   title: issue.title,
-      //   assignees: issue.assignees ? issue.assignees.length : 0,
-      //   updated_at: issue.updated_at
-      // });
-
-      const assignees = issue.assignees || [];
-      if (assignees.length === 0) {
-        //console.log(`Issue #${issue.number} has no assignees, skipping`);
-        continue;
-      }
-
-      const inactive = [];
-      for (const { login, site_admin } of assignees) {
-        try {
-          if (site_admin || (await isMember(owner, login, github))) {
-            continue;
-          }
-          const { startedAt, openPullRequests } = await getClock(owner, repo, issue.number, login);
-          if (startedAt && Date.now() - startedAt >= inactivityThresholdMs) {
-            inactive.push({ login, openPullRequests });
-          }
-        } catch (error) {
-          core.warning(
-            `Skipping ${login} on #${issue.number}, as their activity could not be read: ` +
-              error.message,
-          );
-        }
-      }
-
-      if (inactive.length > 0) {
-        inactiveByIssue.push({ issue, inactive });
-      }
-    }
+    const inactiveByIssue = await findInactiveAssignees(owner, repo, { github, context, core });
 
     const handledPullRequests = new Set();
     for (const { issue, inactive } of inactiveByIssue) {
