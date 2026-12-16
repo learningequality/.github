@@ -132,6 +132,20 @@ const REMOVED = [
     },
   ],
   [
+    'a finding in the summary that starts with its location',
+    {
+      pullRequests: [
+        pullRequest({
+          reviews: [
+            review(RTIBBLESBOT_USERNAME, 'a', OVERDUE, {
+              body: 'CI passing.\n\n- **channel.py:62** — **nitpick (open):** rename X',
+            }),
+          ],
+        }),
+      ],
+    },
+  ],
+  [
     'changes rtibblesbot requested, then its reply in a thread',
     {
       pullRequests: [
@@ -262,6 +276,14 @@ const KEPT = [
       ],
     },
   ],
+  ...['**Blocking:** none.', 'Threads tagged `**suggestion:**` now count.'].map(body => [
+    `a summary of rtibblesbot that only names a severity: ${body}`,
+    {
+      pullRequests: [
+        pullRequest({ reviews: [review(RTIBBLESBOT_USERNAME, 'a', OVERDUE, { body })] }),
+      ],
+    },
+  ]),
   [
     'only praise in the summary of rtibblesbot',
     {
