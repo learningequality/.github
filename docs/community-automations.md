@@ -287,4 +287,8 @@ Sends a holiday message to community pull requests and issue comments.
 In `scripts/contants.js` set:
 - `HOLIDAY_MESSAGE`: Message text
 
-Before/after holidays, toggle `enabled:` for `holiday-message` in [`automation-registry.yml`](../automation-registry.yml) and regenerate (see [the automation entry point](./automation.md)) - no per-repo changes needed.
+It runs only while the organization variable `HOLIDAY_MESSAGE_ENABLED` is `true`. An organization owner can change it under **Settings > Secrets and variables > Actions > Variables**:
+- Before the break, check the dates in `HOLIDAY_MESSAGE`, then set the variable to `true`, with access for all repositories.
+- After the break, set it to `false` or delete it.
+
+This needs no commit, and it applies from the next pull request or comment.
