@@ -120,8 +120,19 @@ const PULL_REQUEST_QUERY = `
 
 const PRAISE = /^\s*\*\*praise\b/i;
 
-// A finding rtibblesbot could not tie to a line of the diff is only in the body of its review
-const FINDING_IN_BODY = /\*\*(blocking|suggestion|nitpick|pre-existing)\b/i;
+// A finding rtibblesbot could not tie to a line of the diff is only in the body of its review. Its
+// label opens the line, or follows the location: "- **file.js:12** — **nitpick (open):** …"
+const FINDING_IN_BODY = new RegExp(
+  [
+    /^[ \t]*(?:[-*] +|\d+\. +)?/,
+    /(?:(?:\*\*[^*\n]+\*\*|`[^`\n]+`) +[—–-] +)?/,
+    /\*\*(?:blocking|suggestion|nitpick|pre-existing)(?=:|\*\*| [(/—–-])/,
+    /(?![ \t:*—–-]*none\b)/,
+  ]
+    .map(({ source }) => source)
+    .join(''),
+  'im',
+);
 
 const isSame = (login, other) => login?.toLowerCase() === other.toLowerCase();
 
