@@ -57,6 +57,12 @@ test('gives the dates of the break', async t => {
   assert.match(sent[0], /will be on holidays from December 19 to January 3\./);
 });
 
+test('accepts dates with spaces around them', async t => {
+  const { sent } = await run(t, { start: ` ${START} `, end: ` ${END} ` });
+
+  assert.equal(sent.length, 1);
+});
+
 for (const [now, count] of [
   ['2030-12-18T23:59:59Z', 0],
   ['2030-12-19T00:00:00Z', 1],
