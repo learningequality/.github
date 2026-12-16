@@ -120,6 +120,9 @@ const PULL_REQUEST_QUERY = `
 
 const PRAISE = /^\s*\*\*praise\b/i;
 
+// A finding rtibblesbot could not tie to a line of the diff is only in the body of its review
+const FINDING_IN_BODY = /\*\*(blocking|suggestion|nitpick|pre-existing)\b/i;
+
 const isSame = (login, other) => login?.toLowerCase() === other.toLowerCase();
 
 const latest = dates => new Date(Math.max(...dates.map(date => new Date(date).getTime())));
@@ -210,9 +213,15 @@ module.exports = ({ github, context }) => {
       if (isBot) {
         const asksForChanges =
           review.state === 'CHANGES_REQUESTED' ||
+          FINDING_IN_BODY.test(review.body) ||
           findings.some(raisedAt => raisedAt <= submittedAt);
-        // A review that leaves nothing open answers the bot's earlier ones, not a maintainer's
-        botSince = asksForChanges ? (botSince ?? submittedAt) : null;
+        if (asksForChanges) {
+          botSince = botSince ?? submittedAt;
+        } else if (review.body) {
+          // A review that leaves nothing open answers the bot's earlier ones, not a maintainer's.
+          // One without a body is only a reply in a thread.
+          botSince = null;
+        }
       } else if (review.author && (await isKnownMaintainer(review.author.login))) {
         const hasNewComments = review.comments.nodes.some(({ replyTo }) => !replyTo);
         if (review.state === 'APPROVED' && !hasNewComments) {

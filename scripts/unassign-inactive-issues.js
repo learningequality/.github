@@ -206,7 +206,7 @@ module.exports = async ({ github, context, core }) => {
           }
         } catch (error) {
           core.warning(
-            `Skipping ${login} on #${issue.number}, as their activity could not be read: ` +
+            `Skipping ${login} on #${issue.number}, as their activity or membership could not be read: ` +
               error.message,
           );
         }
