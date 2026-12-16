@@ -46,7 +46,7 @@ Examples of good disclosures:
 
 -->
 
-Reports will be triaged at the level of impact actually shown. We'll ask for a missing AI usage statement before triaging.
+Reports will be triaged at the level of impact actually shown. Reports that don't show how the issue could be exploited will be closed and not credited. We'll ask for a missing AI usage statement before triaging.
 
 ## Already-fixed vulnerabilities
 
@@ -62,7 +62,7 @@ Coordinated disclosure. We develop a fix privately, ship it, and publish a GitHu
 
 ## Credit and bounties
 
-No paid bounty — Learning Equality is a non-profit. Reporters are credited in the advisory and release notes unless they ask not to be, or the vulnerability was already fixed in publicly available code.
+No paid bounty — Learning Equality is a non-profit. Reporters are credited in the advisory and release notes unless they ask not to be, the vulnerability was already fixed in publicly available code, or the report doesn't show how it could be exploited.
 
 ## Safe harbour
 
