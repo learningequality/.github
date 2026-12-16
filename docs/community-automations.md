@@ -12,6 +12,7 @@ Manages GitHub issue comments. Sends Slack notifications and GitHub bot replies.
 | **Other** | Private | [assign keyword][assign-keywords] | No | Yes | Yes`*` | `BOT_MESSAGE_ISSUE_NOT_OPEN` |
 | **Other** | Unassigned `help-wanted` (not good first issue) | regular | **Yes** | No | No | - |
 | **Other** | Unassigned `help-wanted` (not good first issue) | [assign keyword][assign-keywords] | **Yes** | No | Yes`*` | `BOT_MESSAGE_KEYWORD_GOOD_FIRST_ISSUE` at or above the merge threshold, otherwise `BOT_MESSAGE_KEYWORD_HELP_WANTED` |
+| **Other** | Unassigned `help-wanted`, removed for inactivity in the last 7 days | [assign keyword][assign-keywords] | **Yes** | No | Yes`*` | `BOT_MESSAGE_ASSIGN_BLOCKED` |
 | **Other** | Unassigned `help-wanted` + good first issue | regular | **Yes** | No | No | - |
 | **Other** | Unassigned `help-wanted` + good first issue | [assign keyword][assign-keywords] | **Yes** | No | Yes`*` | `BOT_MESSAGE_KEYWORD_GOOD_FIRST_ISSUE` |
 | **Other** | `help-wanted` assigned to commenter | regular, [assign keyword][assign-keywords] | **Yes** | No | No | - |
@@ -20,37 +21,43 @@ Manages GitHub issue comments. Sends Slack notifications and GitHub bot replies.
 | **Close contributor** | Private | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ISSUE_NOT_OPEN` |
 | **Close contributor** | `help-wanted` assigned to commenter | `/assign` command | No | No | No | - (silent no-op) |
 | **Close contributor** | `help-wanted` assigned to someone else | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ALREADY_ASSIGNED` |
+| **Close contributor** | Unassigned `help-wanted`, removed for inactivity in the last 7 days | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ASSIGN_BLOCKED` |
+| **Close contributor** | Unassigned `help-wanted`, GitHub activity not visible | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ASSIGN_HISTORY_UNKNOWN` |
+| **Close contributor** | Unassigned `help-wanted`, GitHub activity still not visible on a second attempt | `/assign` command | **Yes** | Yes | Yes | `BOT_MESSAGE_ASSIGN_HISTORY_STILL_UNKNOWN` |
 | **Close contributor** | Unassigned `help-wanted` (not good first issue), below the merge threshold | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ASSIGN_BELOW_MERGE_THRESHOLD` |
-| **Close contributor** | Unassigned `help-wanted` (not good first issue), merge count unknown | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ASSIGN_MERGE_COUNT_UNKNOWN` |
 | **Close contributor** | Unassigned `help-wanted` (not good first issue), at or above the merge threshold | `/assign` command | No | Yes | Yes | As for a good first issue: limit, progress gate, then `BOT_MESSAGE_ASSIGN_SUCCESS` |
 | **Close contributor** | Unassigned `help-wanted` + good first issue, under limit | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ASSIGN_SUCCESS` |
 | **Close contributor** | Unassigned `help-wanted` + good first issue, at limit | `/assign` command | No | Yes | Yes | Dynamic at-limit message |
 | **Close contributor** | Unassigned `help-wanted` + good first issue, one assigned issue without a PR in review | `/assign` command | No | Yes | Yes | Dynamic no-PR message naming that issue |
-| **Close contributor** | Unassigned `help-wanted` + good first issue, assigned issue or PR lookup fails | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ASSIGN_CHECK_FAILED` |
+| **Close contributor** | Unassigned `help-wanted` + good first issue, assigned issue, PR or unassignment lookup fails | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ASSIGN_CHECK_FAILED` |
 | **Issue creator** | Private | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ISSUE_NOT_OPEN` |
 | **Issue creator** | `help-wanted` assigned to commenter | `/assign` command | No | No | No | - (silent no-op) |
 | **Issue creator** | `help-wanted` assigned to someone else | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ALREADY_ASSIGNED` |
+| **Issue creator** | Unassigned `help-wanted`, removed for inactivity in the last 7 days | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ASSIGN_BLOCKED` |
+| **Issue creator** | Unassigned `help-wanted`, GitHub activity not visible | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ASSIGN_HISTORY_UNKNOWN` |
+| **Issue creator** | Unassigned `help-wanted`, GitHub activity still not visible on a second attempt | `/assign` command | **Yes** | Yes | Yes | `BOT_MESSAGE_ASSIGN_HISTORY_STILL_UNKNOWN` |
 | **Issue creator** | Unassigned `help-wanted` (not good first issue), below the merge threshold | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ASSIGN_BELOW_MERGE_THRESHOLD` |
-| **Issue creator** | Unassigned `help-wanted` (not good first issue), merge count unknown | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ASSIGN_MERGE_COUNT_UNKNOWN` |
 | **Issue creator** | Unassigned `help-wanted` (not good first issue), at or above the merge threshold | `/assign` command | No | Yes | Yes | As for a good first issue: limit, progress gate, then `BOT_MESSAGE_ASSIGN_SUCCESS` |
 | **Issue creator** | Unassigned `help-wanted` + good first issue, under limit | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ASSIGN_SUCCESS` |
 | **Issue creator** | Unassigned `help-wanted` + good first issue, at limit | `/assign` command | No | Yes | Yes | Dynamic at-limit message |
 | **Issue creator** | Unassigned `help-wanted` + good first issue, one assigned issue without a PR in review | `/assign` command | No | Yes | Yes | Dynamic no-PR message naming that issue |
-| **Issue creator** | Unassigned `help-wanted` + good first issue, assigned issue or PR lookup fails | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ASSIGN_CHECK_FAILED` |
+| **Issue creator** | Unassigned `help-wanted` + good first issue, assigned issue, PR or unassignment lookup fails | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ASSIGN_CHECK_FAILED` |
 | **Other** | Private | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ISSUE_NOT_OPEN` |
 | **Other** | `help-wanted` assigned to commenter | `/assign` command | No | No | No | - (silent no-op) |
 | **Other** | `help-wanted` assigned to someone else | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ALREADY_ASSIGNED` |
+| **Other** | Unassigned `help-wanted`, removed for inactivity in the last 7 days | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ASSIGN_BLOCKED` |
+| **Other** | Unassigned `help-wanted`, GitHub activity not visible | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ASSIGN_HISTORY_UNKNOWN` |
+| **Other** | Unassigned `help-wanted`, GitHub activity still not visible on a second attempt | `/assign` command | **Yes** | Yes | Yes | `BOT_MESSAGE_ASSIGN_HISTORY_STILL_UNKNOWN` |
 | **Other** | Unassigned `help-wanted` (not good first issue), below the merge threshold | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ASSIGN_BELOW_MERGE_THRESHOLD` |
-| **Other** | Unassigned `help-wanted` (not good first issue), merge count unknown | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ASSIGN_MERGE_COUNT_UNKNOWN` |
 | **Other** | Unassigned `help-wanted` (not good first issue), at or above the merge threshold | `/assign` command | No | Yes | Yes | As for a good first issue: limit, progress gate, then `BOT_MESSAGE_ASSIGN_SUCCESS` |
 | **Other** | Unassigned `help-wanted` + good first issue, under limit | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ASSIGN_SUCCESS` |
 | **Other** | Unassigned `help-wanted` + good first issue, at limit | `/assign` command | No | Yes | Yes | Dynamic at-limit message |
 | **Other** | Unassigned `help-wanted` + good first issue, one assigned issue without a PR in review | `/assign` command | No | Yes | Yes | Dynamic no-PR message naming that issue |
-| **Other** | Unassigned `help-wanted` + good first issue, assigned issue or PR lookup fails | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ASSIGN_CHECK_FAILED` |
+| **Other** | Unassigned `help-wanted` + good first issue, assigned issue, PR or unassignment lookup fails | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ASSIGN_CHECK_FAILED` |
 
 `*` There is an additional optimization that prevents more than one bot message per hour to not overwhelm issue comment section
 
-**`/assign` command** applies to all external contributors (close contributors, issue creators). Detected when the comment contains `/assign` as a standalone word (`/assign me` matches, `/assignee` does not). All `/assign` Slack activity goes to `#support-dev-notifications` only.
+**`/assign` command** applies to all external contributors (close contributors, issue creators). Detected when the comment contains `/assign` as a standalone word (`/assign me` matches, `/assignee` does not). `/assign` Slack activity goes to `#support-dev-notifications` only, except when a contributor's GitHub activity is still not visible on a second attempt: that also goes to `#support-dev`.
 
 **`/assign` label states:**
 
@@ -60,7 +67,14 @@ Manages GitHub issue comments. Sends Slack notifications and GitHub bot replies.
 | `help wanted` only | contributors with `MIN_MERGED_PULL_REQUESTS` (3) or more merged pull requests | `BOT_MESSAGE_HELP_WANTED_GUIDANCE` |
 | neither | nobody | none |
 
-The merge count is one search for public merged pull requests the contributor authored anywhere in the organization. Search answers 422 for private activity or a login that no longer resolves; that count is unknown, and the decline quotes no count and offers manual assignment. Any other search failure declines with `BOT_MESSAGE_ASSIGN_CHECK_FAILED`. The threshold check runs after the already-assigned check and before the limit.
+The merge count is one search for public merged pull requests the contributor authored anywhere in the organization. If the count can't be read, the bot declines with `BOT_MESSAGE_ASSIGN_CHECK_FAILED`. Hidden activity is declined earlier, by the self-assign block check. The threshold check runs after the already-assigned check and the self-assign block, and before the limit.
+
+**Self-assign block:** When the weekly `unassign-inactive-issues` run removes a contributor, they cannot self-assign any issue in the community repos for `ASSIGN_COOLDOWN_DAYS` (7) days. The run is the only automation that unassigns, so a removal by `learning-equality-bot[bot]` identifies it. A removal by anyone else starts no block. A maintainer can assign a blocked contributor by hand, which does not end the block.
+
+Before assigning someone, the bot checks whether they were removed for inactivity in the last 7 days. If this can't be established, it doesn't assign them, and replies as follows:
+
+- **If their GitHub activity is hidden,** it asks them to make their profile public and try again. If that doesn't help, it tells them a maintainer will have a look and notifies `#support-dev`.
+- **If GitHub has a temporary problem,** it asks them to try again in a few minutes.
 
 **`/assign` cross-repo limit:** Contributors can have up to 2 assigned issues across all community repos (`COMMUNITY_REPOS`). Issues unassigned within the last 7 days count toward the limit (`currentAssignments + recentUnassignments >= MAX_ASSIGNED_ISSUES`).
 
@@ -70,9 +84,11 @@ In `scripts/constants.js` set:
 - `BOT_MESSAGE_ISSUE_NOT_OPEN`: _Issue not open for contribution_ message text
 - `BOT_MESSAGE_ALREADY_ASSIGNED`: _Issue already assigned_ message text
 - `BOT_MESSAGE_ASSIGN_SUCCESS`: Assignment confirmation message
-- `BOT_MESSAGE_ASSIGN_CHECK_FAILED`: Decline when the assigned issue, pull request or merged pull request count lookup fails
+- `BOT_MESSAGE_ASSIGN_CHECK_FAILED`: Decline when the assigned issue, pull request, unassignment or merged pull request count lookup fails
+- `BOT_MESSAGE_ASSIGN_BLOCKED`: Reply during the self-assign block, naming the issue and the days remaining
+- `BOT_MESSAGE_ASSIGN_HISTORY_UNKNOWN`: Decline when the contributor's activity is not visible, pointing to their profile visibility
+- `BOT_MESSAGE_ASSIGN_HISTORY_STILL_UNKNOWN`: Decline when that happens again, saying a maintainer will have a look
 - `BOT_MESSAGE_ASSIGN_BELOW_MERGE_THRESHOLD`: Decline on a `help wanted` issue below the merge threshold, naming the threshold and the count
-- `BOT_MESSAGE_ASSIGN_MERGE_COUNT_UNKNOWN`: Decline when the merge count is unknown, offering manual assignment
 - `BOT_MESSAGE_KEYWORD_GOOD_FIRST_ISSUE`: Keyword reply with `/assign` guidance
 - `BOT_MESSAGE_KEYWORD_HELP_WANTED`: Keyword reply on a `help wanted` issue below the merge threshold, or with an unknown count
 

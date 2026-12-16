@@ -185,6 +185,7 @@ async function hasRecentBotComment(
       repo,
       issue_number: issueNumber,
       since: oneHourAgo.toISOString(),
+      per_page: 100,
     });
     return (response.data || []).some(
       comment =>
@@ -492,72 +493,91 @@ async function deleteBotComments(issueNumber, botUsername, marker, owner, repo, 
 }
 
 /**
- * Finds recent unassignment events for a user across repos.
+ * Finds recent unassignment events for a user across repos, newest first.
  * Uses the search API to find candidate issues, then checks
  * timeline events for unassigned events within the cutoff.
+ *
+ * Returns { status, unassignments }. Search answers 422 for a user it cannot see: the status
+ * is then unknown. Any other failure gives failed. Otherwise it is read. Unless it is read,
+ * unassignments holds only what could be found.
  */
 async function getRecentUnassignments(username, daysAgo, owner, repos, github, core) {
   const usernameLower = username.toLowerCase();
   const cutoff = new Date(Date.now() - daysAgo * 24 * 60 * 60 * 1000);
   const since = cutoff.toISOString().split('T')[0];
 
-  const promises = repos.map(async repo => {
-    const repoUnassignments = [];
-    try {
-      const q = `involves:${username} repo:${owner}/${repo} is:issue updated:>=${since}`;
-      const issues = await github.paginate(github.rest.search.issuesAndPullRequests, {
-        q,
-        per_page: 100,
-      });
+  let failed = false;
+  let unknown = false;
 
-      for (const issue of issues) {
-        try {
-          const events = await github.paginate(github.rest.issues.listEventsForTimeline, {
-            owner,
-            repo,
-            issue_number: issue.number,
-            per_page: 100,
-          });
-
-          for (const event of events) {
-            if (
-              event.event === 'unassigned' &&
-              event.assignee?.login?.toLowerCase() === usernameLower &&
-              new Date(event.created_at) >= cutoff
-            ) {
-              repoUnassignments.push({
-                repo,
-                issueNumber: issue.number,
-                issueUrl: issue.html_url,
-                issueTitle: issue.title,
-                unassignedAt: event.created_at,
-              });
-            }
-          }
-        } catch (tlError) {
-          core.warning(`Failed to fetch timeline for ${repo}#${issue.number}: ${tlError.message}`);
+  const unassignments = [];
+  try {
+    // One search across the organization: a search per repository would soon use up the
+    // search rate limit, which all runs share.
+    const q = `involves:${username} org:${owner} is:issue updated:>=${since}`;
+    const found = await github.paginate(
+      github.rest.search.issuesAndPullRequests,
+      { q, per_page: 100 },
+      response => {
+        if (response.data.incomplete_results) {
+          failed = true;
+          core.warning(`Search for issues involving ${username} timed out with partial results`);
         }
+        return response.data;
+      },
+    );
+
+    const lookups = found.map(async issue => {
+      const repo = issue.repository_url.split('/').pop();
+      if (!repos.includes(repo)) {
+        return;
       }
-    } catch (error) {
-      core.warning(`Failed to search issues in ${repo}: ${error.message}`);
-    }
-    return repoUnassignments;
-  });
+      try {
+        const events = await github.paginate(github.rest.issues.listEventsForTimeline, {
+          owner,
+          repo,
+          issue_number: issue.number,
+          per_page: 100,
+        });
 
-  const results = await Promise.all(promises);
-  const unassignments = results.flat();
-
-  // Deduplicate by issueUrl, keeping the most recent unassignment event.
-  // A user could be assigned/unassigned multiple times on the same issue
-  // within the cooldown window, and each event should only count once.
-  const byIssue = new Map();
-  for (const u of unassignments) {
-    const existing = byIssue.get(u.issueUrl);
-    if (!existing || u.unassignedAt > existing.unassignedAt) {
-      byIssue.set(u.issueUrl, u);
+        for (const event of events) {
+          if (
+            event.event === 'unassigned' &&
+            event.assignee?.login?.toLowerCase() === usernameLower &&
+            new Date(event.created_at) >= cutoff
+          ) {
+            unassignments.push({
+              repo,
+              issueNumber: issue.number,
+              issueUrl: issue.html_url,
+              issueTitle: issue.title,
+              unassignedAt: event.created_at,
+              unassignedBy: event.actor?.login,
+            });
+          }
+        }
+      } catch (tlError) {
+        failed = true;
+        core.warning(`Failed to fetch timeline for ${repo}#${issue.number}: ${tlError.message}`);
+      }
+    });
+    await Promise.all(lookups);
+  } catch (error) {
+    if (error.status === 422) {
+      unknown = true;
+    } else {
+      failed = true;
     }
+    core.warning(`Failed to search issues involving ${username}: ${error.message}`);
   }
-  return [...byIssue.values()];
+  unassignments.sort((a, b) => new Date(b.unassignedAt) - new Date(a.unassignedAt));
+
+  let status = 'read';
+  if (failed) {
+    status = 'failed';
+  } else if (unknown) {
+    status = 'unknown';
+  }
+  return { status, unassignments };
 }
 
 module.exports = {
