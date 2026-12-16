@@ -14,9 +14,10 @@ const {
   RECENT,
   REPO,
   commit,
-  fakeGithub,
+  fakeGithub: fakeGithubWith,
   finding,
   pullRequest,
+  reminderComment,
   review,
 } = require('./assignee-activity-fixtures');
 const {
@@ -24,6 +25,12 @@ const {
   BOT_MESSAGE_UNASSIGNED,
   RTIBBLESBOT_USERNAME,
 } = require('./constants');
+
+// Reminded long enough ago for the date in the reminder to have passed
+const REMINDED = 10;
+
+const fakeGithub = options =>
+  fakeGithubWith({ issueComments: [reminderComment(REMINDED)], ...options });
 
 async function run(github) {
   const core = {
@@ -363,6 +370,24 @@ const KEPT = [
       ],
     },
   ],
+  ['an assignee who got no reminder', { issueComments: [] }],
+  [
+    'a reminder to another assignee of the issue',
+    { issueComments: [reminderComment(REMINDED, { assignee: 'another' })] },
+  ],
+  [
+    "a reminder's text posted by someone else",
+    { issueComments: [reminderComment(REMINDED, { login: ASSIGNEE })] },
+  ],
+  [
+    'a reminder from before their last progress',
+    {
+      assigned: { [ASSIGNEE]: OVERDUE },
+      issueComments: [reminderComment(OVERDUE + 1)],
+    },
+  ],
+  ['a reminder sent just now', { issueComments: [reminderComment(0)] }],
+  ['comments that cannot be read', { failing: 'comments' }],
   ['an organization member', { assigned: { [MAINTAINER]: LONG_AGO } }],
   ['activity that cannot be read', { failing: 'activity' }],
   ['a membership that cannot be read', { failing: 'membership' }],

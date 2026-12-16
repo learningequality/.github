@@ -1,6 +1,11 @@
 // Fakes shared by the tests of the sweep and of the reminder
 
-const { INACTIVITY_DAYS, RTIBBLESBOT_USERNAME } = require('./constants');
+const {
+  INACTIVITY_DAYS,
+  INACTIVITY_REMINDER_MARKER,
+  LE_BOT_USERNAME,
+  RTIBBLESBOT_USERNAME,
+} = require('./constants');
 
 const OWNER = 'learningequality';
 const REPO = 'kolibri';
@@ -80,11 +85,17 @@ const pullRequest = ({
   },
 });
 
+const reminderComment = (days, { assignee = ASSIGNEE, login = LE_BOT_USERNAME } = {}) => ({
+  user: { login },
+  body: `${INACTIVITY_REMINDER_MARKER(assignee)} Hi`,
+  created_at: daysAgo(days),
+});
+
 const httpError = status => Object.assign(new Error(`HTTP ${status}`), { status });
 
 /**
  * assigned: days since each login was assigned. members: organization members.
- * failing: what to fail, of 'activity', 'membership', 'team', 'close' and 'comment'.
+ * failing: what to fail, of 'activity', 'membership', 'team', 'close', 'comment' and 'comments'.
  */
 function fakeGithub({
   assigned = { [ASSIGNEE]: LONG_AGO },
@@ -147,7 +158,10 @@ function fakeGithub({
       issues: {
         listForRepo: async ({ labels }) => ({ data: labels ? [] : issues }),
         removeAssignees: async ({ assignees }) => calls.unassigned.push(...assignees),
-        listComments: async () => ({ data: issueComments }),
+        listComments: async () => {
+          if (failing === 'comments') throw httpError(500);
+          return { data: issueComments };
+        },
         createComment: async ({ issue_number, body }) => {
           if (failing === 'comment' && issue_number === ISSUE) throw httpError(500);
           calls.comments.push({ number: issue_number, body });
@@ -184,5 +198,6 @@ module.exports = {
   fakeGithub,
   finding,
   pullRequest,
+  reminderComment,
   review,
 };

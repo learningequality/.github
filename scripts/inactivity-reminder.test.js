@@ -14,6 +14,7 @@ const {
   fakeGithub,
   finding,
   pullRequest,
+  reminderComment,
   review,
 } = require('./assignee-activity-fixtures');
 const {
@@ -199,7 +200,10 @@ test('whenever the clock starts, one reminder goes out on the Thursday before th
         const now = THURSDAY + (week * 7 + offset) * MS_PER_DAY;
         if (now < assignedAt || removedAt) continue;
         t.mock.timers.setTime(now);
-        const github = fakeGithub({ assigned: { [ASSIGNEE]: (now - assignedAt) / MS_PER_DAY } });
+        const github = fakeGithub({
+          assigned: { [ASSIGNEE]: (now - assignedAt) / MS_PER_DAY },
+          issueComments: reminders.map(at => reminderComment((now - at) / MS_PER_DAY)),
+        });
         await run(script, github);
         if (script === remind && github.calls.comments.length) reminders.push(now);
         if (github.calls.unassigned.length) removedAt = now;
@@ -216,7 +220,10 @@ test('a scheduled sweep that starts late keeps an assignee the reminder left out
   assert.deepEqual(reminded.calls.comments, []);
 
   t.mock.timers.setTime(THURSDAY + (4 + 2 * HOUR) * MS_PER_DAY);
-  const swept = fakeGithub({ assigned: { [ASSIGNEE]: DUE + 4 + HOUR } });
+  const swept = fakeGithub({
+    assigned: { [ASSIGNEE]: DUE + 4 + HOUR },
+    issueComments: [reminderComment(DUE)],
+  });
   await run(sweep, swept, 'schedule');
   assert.deepEqual(swept.calls.unassigned, []);
 });

@@ -378,4 +378,16 @@ async function findInactiveAssignees(owner, repo, { github, context, core }, at 
   return found;
 }
 
-module.exports = { findInactiveAssignees };
+/**
+ * When unassign-inactive-issues next runs after a given time: Mondays at 00:01 UTC, as in
+ * automation-registry.yml.
+ */
+function nextSweep(after = Date.now()) {
+  const sweep = new Date(after);
+  const daysToMonday = (8 - sweep.getUTCDay()) % 7 || 7;
+  sweep.setUTCDate(sweep.getUTCDate() + daysToMonday);
+  sweep.setUTCHours(0, 1, 0, 0);
+  return sweep;
+}
+
+module.exports = { findInactiveAssignees, nextSweep };

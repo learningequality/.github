@@ -1,5 +1,10 @@
-const { BOT_MESSAGE_PULL_REQUEST_INACTIVE_CLOSED, BOT_MESSAGE_UNASSIGNED } = require('./constants');
-const { findInactiveAssignees } = require('./assignee-activity');
+const {
+  BOT_MESSAGE_PULL_REQUEST_INACTIVE_CLOSED,
+  BOT_MESSAGE_UNASSIGNED,
+  INACTIVITY_REMINDER_MARKER,
+  LE_BOT_USERNAME,
+} = require('./constants');
+const { findInactiveAssignees, nextSweep } = require('./assignee-activity');
 const { applyLink } = require('./pull-request-link');
 const {
   sweepIssueReviewLabels,
@@ -66,6 +71,34 @@ async function closePullRequests(pullRequests, assignee, issueUrl, { github, cor
   return closed;
 }
 
+/**
+ * Keeps the inactive assignees who were reminded since their last progress, and whose date in the
+ * reminder has passed. The others wait for the next reminder.
+ */
+async function onlyReminded({ issue, inactive }, owner, repo, { github, core }, at) {
+  try {
+    const comments = await github.paginate(github.rest.issues.listComments, {
+      owner,
+      repo,
+      issue_number: issue.number,
+      since: new Date(Math.min(...inactive.map(({ startedAt }) => startedAt))).toISOString(),
+      per_page: 100,
+    });
+    return inactive.filter(({ login, startedAt }) =>
+      comments.some(
+        ({ user, body, created_at }) =>
+          user?.login === LE_BOT_USERNAME &&
+          body?.includes(INACTIVITY_REMINDER_MARKER(login)) &&
+          new Date(created_at) >= startedAt &&
+          nextSweep(created_at) <= at,
+      ),
+    );
+  } catch (error) {
+    core.warning(`Skipping #${issue.number}, as its reminders could not be read: ${error.message}`);
+    return [];
+  }
+}
+
 module.exports = async ({ github, context, core }) => {
   try {
     const unassignments = [];
@@ -100,7 +133,14 @@ module.exports = async ({ github, context, core }) => {
     // Scheduled runs start late. Measure at the scheduled time, as the reminder does, so that
     // nobody it left out is unassigned.
     const at = context.eventName === 'schedule' ? new Date().setUTCHours(0, 1, 0, 0) : Date.now();
-    const inactiveByIssue = await findInactiveAssignees(owner, repo, { github, context, core }, at);
+    const found = await findInactiveAssignees(owner, repo, { github, context, core }, at);
+    const inactiveByIssue = [];
+    for (const { issue, inactive } of found) {
+      const reminded = await onlyReminded({ issue, inactive }, owner, repo, { github, core }, at);
+      if (reminded.length > 0) {
+        inactiveByIssue.push({ issue, inactive: reminded });
+      }
+    }
 
     const handledPullRequests = new Set();
     for (const { issue, inactive } of inactiveByIssue) {

@@ -152,7 +152,9 @@ The days are counted from:
 | A draft | their last commit, or when it was opened, reopened or turned into a draft, if later |
 | None open | the assignment, or when their last linked pull request closed, if later |
 
-They are never counted from before the assignment. With several open pull requests, one that is waiting on us is enough to keep the assignment; otherwise the latest date counts.
+Nobody is unassigned before the date in an `inactivity-reminder` comment they got since their last progress. Without one, they wait for the next reminder.
+
+The days are never counted from before the assignment. With several open pull requests, one that is waiting on us is enough to keep the assignment; otherwise the latest date counts.
 
 **Feedback** is a maintainer's review, unless it is an approval with no inline comments, or an `rtibblesbot` review that leaves any finding open, except `praise`. A reply in an existing thread is not feedback. A later commit answers it, unless a maintainer or a bot made that commit. So does an approval by a maintainer with no inline comments. A later `rtibblesbot` review that leaves nothing open answers the bot's own feedback, not a maintainer's.
 
