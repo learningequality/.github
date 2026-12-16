@@ -4,13 +4,18 @@ const assert = require('node:assert/strict');
 const postHolidayMessage = require('./holiday-message');
 const { LE_BOT_USERNAME } = require('./constants');
 
-const DATES = 'December 19 to January 3';
+const START = '2030-12-19';
+const END = '2031-01-03';
+const DURING = '2030-12-25T12:00:00Z';
 
-async function run({ dates, earlier = [] } = {}) {
-  if (dates === undefined) delete process.env.HOLIDAY_MESSAGE_DATES;
-  else process.env.HOLIDAY_MESSAGE_DATES = dates;
+async function run(t, { now = DURING, start = START, end = END, earlier = [] } = {}) {
+  t.mock.timers.reset();
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse(now) });
+  process.env.HOLIDAY_MESSAGE_START_DATE = start;
+  process.env.HOLIDAY_MESSAGE_END_DATE = end;
 
   const sent = [];
+  const warnings = [];
   const failed = [];
   await postHolidayMessage({
     github: {
@@ -30,31 +35,59 @@ async function run({ dates, earlier = [] } = {}) {
       repo: { owner: 'learningequality', repo: 'kolibri' },
       payload: { issue: { number: 1, html_url: 'https://github.com/issue', title: 'An issue' } },
     },
-    core: { setOutput() {}, warning() {}, setFailed: message => failed.push(message) },
+    core: {
+      setOutput() {},
+      warning: message => warnings.push(message),
+      setFailed: message => failed.push(message),
+    },
   });
   assert.deepEqual(failed, []);
-  return sent;
+  return { sent, warnings };
 }
 
-test.after(() => delete process.env.HOLIDAY_MESSAGE_DATES);
-
-test('gives the dates from the variable', async () => {
-  const [body] = await run({ dates: DATES });
-
-  assert.match(body, /will be on holidays from December 19 to January 3\./);
+test.after(() => {
+  delete process.env.HOLIDAY_MESSAGE_START_DATE;
+  delete process.env.HOLIDAY_MESSAGE_END_DATE;
 });
 
-test('leaves the dates out when the variable is not set', async () => {
-  // GitHub passes an unset variable as an empty string
-  for (const dates of [undefined, '', ' ']) {
-    const [body] = await run({ dates });
+test('gives the dates of the break', async t => {
+  const { sent } = await run(t);
 
-    assert.match(body, /will be on holidays\./);
-  }
+  assert.equal(sent.length, 1);
+  assert.match(sent[0], /will be on holidays from December 19 to January 3\./);
 });
 
-test('is not sent twice within an hour', async () => {
-  const earlier = await run({ dates: DATES });
+for (const [now, count] of [
+  ['2030-12-18T23:59:59Z', 0],
+  ['2030-12-19T00:00:00Z', 1],
+  ['2031-01-03T23:59:59Z', 1],
+  ['2031-01-04T00:00:00Z', 0],
+]) {
+  test(`${count ? 'is' : 'is not'} sent at ${now}`, async t => {
+    const { sent, warnings } = await run(t, { now });
 
-  assert.deepEqual(await run({ dates: DATES, earlier }), []);
+    assert.equal(sent.length, count);
+    assert.deepEqual(warnings, []);
+  });
+}
+
+for (const [name, dates] of [
+  ['no start date', { start: '' }],
+  ['no end date', { end: '' }],
+  ['a date in another format', { start: 'December 19' }],
+  ['a date that does not exist', { start: '2030-11-31' }],
+  ['an end before the start', { start: END, end: START }],
+]) {
+  test(`sends nothing and warns with ${name}`, async t => {
+    const { sent, warnings } = await run(t, dates);
+
+    assert.deepEqual(sent, []);
+    assert.equal(warnings.length, 1);
+  });
+}
+
+test('is not sent twice within an hour', async t => {
+  const { sent: earlier } = await run(t);
+
+  assert.deepEqual((await run(t, { earlier })).sent, []);
 });

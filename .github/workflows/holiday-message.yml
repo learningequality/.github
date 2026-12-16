@@ -52,7 +52,8 @@ jobs:
         id: script
         uses: actions/github-script@v9
         env:
-          HOLIDAY_MESSAGE_DATES: ${{ vars.HOLIDAY_MESSAGE_DATES }}
+          HOLIDAY_MESSAGE_START_DATE: ${{ vars.HOLIDAY_MESSAGE_START_DATE }}
+          HOLIDAY_MESSAGE_END_DATE: ${{ vars.HOLIDAY_MESSAGE_END_DATE }}
         with:
           github-token: ${{ steps.generate-token.outputs.token }}
           script: |

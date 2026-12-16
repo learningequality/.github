@@ -75,7 +75,7 @@ automations:
       LE_BOT_APP_ID: required
       LE_BOT_PRIVATE_KEY: required
   - name: holiday-message
-    # Leave this enabled: the organization variable HOLIDAY_MESSAGE_ENABLED turns it on and off.
+    # Leave this enabled: two organization variables hold the dates it runs between.
     enabled: true
     leaf: holiday-message.yml
     on:
@@ -83,7 +83,7 @@ automations:
         types: [opened]
       issue_comment:
         types: [created]
-    if: "vars.HOLIDAY_MESSAGE_ENABLED == 'true' && ((github.event_name == 'pull_request_target' && github.event.action == 'opened') || (github.event_name == 'issue_comment' && github.event.action == 'created'))"
+    if: "vars.HOLIDAY_MESSAGE_START_DATE && vars.HOLIDAY_MESSAGE_END_DATE && ((github.event_name == 'pull_request_target' && github.event.action == 'opened') || (github.event_name == 'issue_comment' && github.event.action == 'created'))"
     secrets:
       LE_BOT_APP_ID: required
       LE_BOT_PRIVATE_KEY: required

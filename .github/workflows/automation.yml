@@ -42,7 +42,7 @@ jobs:
       SLACK_COMMUNITY_NOTIFICATIONS_WEBHOOK_URL: ${{ secrets.SLACK_COMMUNITY_NOTIFICATIONS_WEBHOOK_URL }}
   holiday-message:
     name: Holiday Message
-    if: ${{ vars.HOLIDAY_MESSAGE_ENABLED == 'true' && ((github.event_name == 'pull_request_target' && github.event.action == 'opened') || (github.event_name == 'issue_comment' && github.event.action == 'created')) }}
+    if: ${{ vars.HOLIDAY_MESSAGE_START_DATE && vars.HOLIDAY_MESSAGE_END_DATE && ((github.event_name == 'pull_request_target' && github.event.action == 'opened') || (github.event_name == 'issue_comment' && github.event.action == 'created')) }}
     uses: learningequality/.github/.github/workflows/holiday-message.yml@main
     permissions:
       contents: read
