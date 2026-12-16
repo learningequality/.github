@@ -97,15 +97,16 @@ function fakeGithub({
   pullRequests = [],
   members = [MAINTAINER],
   failing = null,
+  issueNumbers = [ISSUE],
 } = {}) {
   const calls = { unassigned: [], comments: [], closed: [], teamLookups: 0 };
-  const issue = {
-    number: ISSUE,
-    html_url: ISSUE_URL,
+  const issues = issueNumbers.map(number => ({
+    number,
+    html_url: `https://github.com/${OWNER}/${REPO}/issues/${number}`,
     // Other people's comments keep the issue itself active
     updated_at: daysAgo(0),
     assignees: Object.keys(assigned).map(login => ({ login })),
-  };
+  }));
   return {
     calls,
     paginate: async (fn, params) => (await fn(params)).data,
@@ -149,7 +150,7 @@ function fakeGithub({
         },
       },
       issues: {
-        listForRepo: async ({ labels }) => ({ data: labels ? [] : [issue] }),
+        listForRepo: async ({ labels }) => ({ data: labels ? [] : issues }),
         removeAssignees: async ({ assignees }) => calls.unassigned.push(...assignees),
         createComment: async ({ issue_number, body }) => {
           calls.comments.push({ number: issue_number, body });
@@ -160,6 +161,8 @@ function fakeGithub({
         update: async ({ pull_number, state }) => {
           if (failing === 'close') throw httpError(403);
           calls.closed.push({ number: pull_number, state });
+          const closing = pullRequests.find(p => p.number === pull_number);
+          Object.assign(closing, { state: 'CLOSED', closedAt: daysAgo(0) });
         },
       },
     },
@@ -212,6 +215,17 @@ const REMOVED = [
   [
     'changes requested and no commit since',
     { pullRequests: [pullRequest({ reviews: [review(MAINTAINER, 'a', OVERDUE, CHANGES)] })] },
+  ],
+  [
+    'changes requested and only an automated commit since',
+    {
+      pullRequests: [
+        pullRequest({
+          commits: [commit('a', LONG_AGO), commit('b', OVERDUE, 'pre-commit-ci[bot]')],
+          reviews: [review(MAINTAINER, 'a', OVERDUE + 2, CHANGES)],
+        }),
+      ],
+    },
   ],
   [
     'an approval with inline comments and no commit since',
@@ -292,6 +306,19 @@ const REMOVED = [
       ),
     },
   ],
+  [
+    "a maintainer's feedback, then a clean rtibblesbot review",
+    {
+      pullRequests: [
+        pullRequest({
+          reviews: [
+            review(MAINTAINER, 'a', OVERDUE + 2, CHANGES),
+            review(RTIBBLESBOT_USERNAME, 'a', OVERDUE),
+          ],
+        }),
+      ],
+    },
+  ],
 ];
 
 const KEPT = [
@@ -329,6 +356,17 @@ const KEPT = [
       pullRequests: [
         pullRequest({
           commits: [commit('a', LONG_AGO), commit('b', OVERDUE, null)],
+          reviews: [review(MAINTAINER, 'a', OVERDUE + 2, CHANGES)],
+        }),
+      ],
+    },
+  ],
+  [
+    "a commit from the assignee's second account after the feedback",
+    {
+      pullRequests: [
+        pullRequest({
+          commits: [commit('a', LONG_AGO), commit('b', OVERDUE, 'second-account')],
           reviews: [review(MAINTAINER, 'a', OVERDUE + 2, CHANGES)],
         }),
       ],
@@ -404,6 +442,19 @@ const KEPT = [
         pullRequest({
           reviews: [review(RTIBBLESBOT_USERNAME, 'a', OVERDUE, { inline: 1 })],
           threads: [finding('a', OVERDUE, { resolvedBy: RTIBBLESBOT_USERNAME })],
+        }),
+      ],
+    },
+  ],
+  [
+    'changes rtibblesbot requested, then its clean review of the same commit',
+    {
+      pullRequests: [
+        pullRequest({
+          reviews: [
+            review(RTIBBLESBOT_USERNAME, 'a', OVERDUE + 2, CHANGES),
+            review(RTIBBLESBOT_USERNAME, 'a', OVERDUE),
+          ],
         }),
       ],
     },
@@ -543,4 +594,19 @@ test('a pull request that fails to close does not stop the sweep', async () => {
   assert.doesNotMatch(core.outputs.unassignments, /closed/);
   assert.equal(core.warnings.length, 1);
   assert.deepEqual(core.failed, []);
+});
+
+test('unassigns from both issues that one pull request is linked to, and closes it once', async () => {
+  const github = fakeGithub({
+    issueNumbers: [ISSUE, 11],
+    pullRequests: [pullRequest({ isDraft: true })],
+  });
+  await run(github);
+
+  assert.deepEqual(github.calls.unassigned, [ASSIGNEE, ASSIGNEE]);
+  assert.deepEqual(github.calls.closed, [{ number: 20, state: 'closed' }]);
+  assert.deepEqual(
+    github.calls.comments.map(c => c.number),
+    [20, ISSUE, 11],
+  );
 });

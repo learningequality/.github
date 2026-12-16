@@ -170,6 +170,9 @@ module.exports = async ({ github, context, core }) => {
     const issues = await getAllIssues(github, owner, repo);
     //console.log(`Processing ${issues.length} open issues`);
 
+    // Read every clock before acting: closing a pull request restarts the clock of any other
+    // issue it is linked to.
+    const inactiveByIssue = [];
     for (const issue of issues) {
       if (!issue || !issue.number) {
         // eslint-disable-next-line no-console
@@ -209,10 +212,13 @@ module.exports = async ({ github, context, core }) => {
         }
       }
 
-      if (inactive.length === 0) {
-        continue;
+      if (inactive.length > 0) {
+        inactiveByIssue.push({ issue, inactive });
       }
+    }
 
+    const handledPullRequests = new Set();
+    for (const { issue, inactive } of inactiveByIssue) {
       try {
         const logins = inactive.map(({ login }) => login);
         await github.rest.issues.removeAssignees({
@@ -223,13 +229,15 @@ module.exports = async ({ github, context, core }) => {
         });
 
         for (const { login, openPullRequests } of inactive) {
+          const toClose = openPullRequests.filter(({ url }) => !handledPullRequests.has(url));
+          toClose.forEach(({ url }) => handledPullRequests.add(url));
           unassignments.push({
             user: login,
             repo,
             owner,
             issueNumber: issue.number,
             issueUrl: issue.html_url,
-            closedPullRequests: await closePullRequests(openPullRequests, login, issue.html_url, {
+            closedPullRequests: await closePullRequests(toClose, login, issue.html_url, {
               github,
               core,
             }),

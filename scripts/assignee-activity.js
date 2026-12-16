@@ -1,6 +1,6 @@
 // See docs/community-automations.md
 
-const { RTIBBLESBOT_USERNAME } = require('./constants');
+const { BOT_USERNAMES, RTIBBLESBOT_USERNAME } = require('./constants');
 const { isMaintainer } = require('./utils');
 
 const ISSUE_QUERY = `
@@ -124,21 +124,16 @@ const isSame = (login, other) => login?.toLowerCase() === other.toLowerCase();
 
 const latest = dates => new Date(Math.max(...dates.map(date => new Date(date).getTime())));
 
-// A commit whose email matches no GitHub account has no user: count it for the assignee.
-function assigneeCommits(pullRequest, assignee) {
-  return pullRequest.commits.nodes
-    .map(({ commit }) => commit)
-    .filter(({ author }) => !author?.user || isSame(author.user.login, assignee));
-}
+const isBotLogin = login => login.endsWith('[bot]') || BOT_USERNAMES.includes(login);
 
 /**
  * Whether the assignee pushed a commit after the given one. If that one is no longer in the
  * pull request, a later push replaced it, and every commit counts.
  */
-function hasLaterCommit(pullRequest, oid, assignee) {
+function hasLaterCommit(pullRequest, oid) {
   const oids = pullRequest.commits.nodes.map(({ commit }) => commit.oid);
   const index = oids.indexOf(oid);
-  return assigneeCommits(pullRequest, assignee).some(commit => oids.indexOf(commit.oid) > index);
+  return pullRequest.assigneeCommits.some(commit => oids.indexOf(commit.oid) > index);
 }
 
 /**
@@ -155,7 +150,7 @@ function openFindings(pullRequest, assignee) {
       return (
         !isResolved ||
         (isSame(resolvedBy?.login, assignee) &&
-          !hasLaterCommit(pullRequest, comment.originalCommit?.oid, assignee))
+          !hasLaterCommit(pullRequest, comment.originalCommit?.oid))
       );
     })
     .map(({ comments }) => new Date(comments.nodes[0].pullRequestReview.submittedAt));
@@ -168,12 +163,7 @@ function openFindings(pullRequest, assignee) {
 module.exports = ({ github, context }) => {
   const maintainers = new Map();
 
-  // rtibblesbot is in a maintainer team too, but its reviews are read differently
-  const isMaintainerReview = async ({ author }) => {
-    const login = author?.login;
-    if (!login || isSame(login, RTIBBLESBOT_USERNAME)) {
-      return false;
-    }
+  const isKnownMaintainer = async login => {
     if (!maintainers.has(login)) {
       maintainers.set(login, await isMaintainer(login, { github, context }));
     }
@@ -181,42 +171,65 @@ module.exports = ({ github, context }) => {
   };
 
   /**
+   * The commits that count as the assignee's progress: all but those of maintainers and bots.
+   * Contributors also commit from a second account, or with an email that matches no account.
+   */
+  async function getAssigneeCommits(pullRequest, assignee) {
+    const commits = [];
+    for (const { commit } of pullRequest.commits.nodes) {
+      const login = commit.author?.user?.login;
+      if (
+        !login ||
+        isSame(login, assignee) ||
+        !(isBotLogin(login) || (await isKnownMaintainer(login)))
+      ) {
+        commits.push(commit);
+      }
+    }
+    return commits;
+  }
+
+  /**
    * When the first feedback the assignee has not answered was given, or null when they are
    * waiting on us.
    */
   async function unansweredSince(pullRequest, assignee) {
     const findings = openFindings(pullRequest, assignee);
-    let since = null;
+    let maintainerSince = null;
+    let botSince = null;
     for (const review of pullRequest.reviews.nodes) {
       const submittedAt = new Date(review.submittedAt);
       const isBot = isSame(review.author?.login, RTIBBLESBOT_USERNAME);
       if (
         (!isBot && review.state === 'DISMISSED') ||
-        hasLaterCommit(pullRequest, review.commit?.oid, assignee)
+        hasLaterCommit(pullRequest, review.commit?.oid)
       ) {
         continue;
       }
 
-      let asksForChanges;
       if (isBot) {
-        asksForChanges =
+        const asksForChanges =
           review.state === 'CHANGES_REQUESTED' ||
           findings.some(raisedAt => raisedAt <= submittedAt);
-      } else if (await isMaintainerReview(review)) {
+        // A review that leaves nothing open answers the bot's earlier ones, not a maintainer's
+        botSince = asksForChanges ? (botSince ?? submittedAt) : null;
+      } else if (review.author && (await isKnownMaintainer(review.author.login))) {
         const hasNewComments = review.comments.nodes.some(({ replyTo }) => !replyTo);
         if (review.state === 'APPROVED' && !hasNewComments) {
-          since = null;
+          maintainerSince = null;
+          botSince = null;
           continue;
         }
         // A review with neither a body nor a new comment is a reply in an existing thread
-        asksForChanges =
-          review.state === 'CHANGES_REQUESTED' || hasNewComments || Boolean(review.body);
-      }
-      if (asksForChanges) {
-        since = since ?? submittedAt;
+        if (review.state === 'CHANGES_REQUESTED' || hasNewComments || review.body) {
+          maintainerSince = maintainerSince ?? submittedAt;
+        }
       }
     }
-    return since;
+    if (maintainerSince && botSince) {
+      return maintainerSince < botSince ? maintainerSince : botSince;
+    }
+    return maintainerSince ?? botSince;
   }
 
   async function pullRequestClock({ number, isDraft, repository }, assignee) {
@@ -225,14 +238,17 @@ module.exports = ({ github, context }) => {
       repo: repository.name,
       number,
     });
-    const { pullRequest } = data.repository;
+    const pullRequest = {
+      ...data.repository.pullRequest,
+      assigneeCommits: await getAssigneeCommits(data.repository.pullRequest, assignee),
+    };
     if (!isDraft) {
       return unansweredSince(pullRequest, assignee);
     }
     return latest([
       pullRequest.createdAt,
       ...pullRequest.timelineItems.nodes.map(({ createdAt }) => createdAt),
-      ...assigneeCommits(pullRequest, assignee).map(({ committedDate }) => committedDate),
+      ...pullRequest.assigneeCommits.map(({ committedDate }) => committedDate),
     ]);
   }
 

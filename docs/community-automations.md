@@ -154,7 +154,7 @@ The days are counted from:
 
 They are never counted from before the assignment. With several open pull requests, one that is waiting on us is enough to keep the assignment; otherwise the latest date counts.
 
-**Feedback** is a maintainer's review, unless it is an approval with no inline comments, or an `rtibblesbot` review that leaves any finding open, except `praise`. A reply in an existing thread is not feedback. A later commit by the assignee answers it. So does an approval by a maintainer with no inline comments, or a later `rtibblesbot` review that leaves nothing open.
+**Feedback** is a maintainer's review, unless it is an approval with no inline comments, or an `rtibblesbot` review that leaves any finding open, except `praise`. A reply in an existing thread is not feedback. A later commit answers it, unless a maintainer or a bot made that commit. So does an approval by a maintainer with no inline comments. A later `rtibblesbot` review that leaves nothing open answers the bot's own feedback, not a maintainer's.
 
 A linked pull request is one by the assignee that closes the issue, through a closing keyword or the Development sidebar. Organization members and site admins are never unassigned. If the activity or membership of an assignee can't be read, the run skips them and logs a warning.
 
