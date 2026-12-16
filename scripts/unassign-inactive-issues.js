@@ -97,7 +97,10 @@ module.exports = async ({ github, context, core }) => {
     await closeIssuesMissingTemplate(owner, repo, { github, core });
     await closeUnlinkedPullRequests(owner, repo, { github, context, core });
 
-    const inactiveByIssue = await findInactiveAssignees(owner, repo, { github, context, core });
+    // Scheduled runs start late. Measure at the scheduled time, as the reminder does, so that
+    // nobody it left out is unassigned.
+    const at = context.eventName === 'schedule' ? new Date().setUTCHours(0, 1, 0, 0) : Date.now();
+    const inactiveByIssue = await findInactiveAssignees(owner, repo, { github, context, core }, at);
 
     const handledPullRequests = new Set();
     for (const { issue, inactive } of inactiveByIssue) {

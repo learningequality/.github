@@ -29,7 +29,7 @@ const DUE = 10;
 
 test.beforeEach(t => t.mock.timers.enable({ apis: ['Date'], now: THURSDAY }));
 
-async function run(script, github) {
+async function run(script, github, eventName) {
   const core = {
     warnings: [],
     failed: [],
@@ -39,6 +39,7 @@ async function run(script, github) {
     setFailed: message => core.failed.push(message),
   };
   const context = {
+    eventName,
     repo: { owner: OWNER, repo: REPO },
     payload: { repository: { full_name: `${OWNER}/${REPO}` } },
   };
@@ -48,7 +49,7 @@ async function run(script, github) {
 
 const reminder = (waitingFor, login = ASSIGNEE) => ({
   number: ISSUE,
-  body: BOT_MESSAGE_INACTIVITY_REMINDER(login, waitingFor, 'Monday 21 December'),
+  body: BOT_MESSAGE_INACTIVITY_REMINDER(login, waitingFor, 'Monday 21 December (UTC)'),
 });
 
 const NO_PULL_REQUEST = { type: 'pullRequest', url: null };
@@ -61,6 +62,19 @@ const REMINDED = [
       pullRequests: [pullRequest({ isDraft: true, created: 30, commits: [commit('a', DUE)] })],
     }),
     { type: 'draft', url: `https://github.com/${OWNER}/${REPO}/pull/20` },
+  ],
+  [
+    'the unanswered feedback on a draft, which marking it ready would not answer',
+    () => ({
+      pullRequests: [
+        pullRequest({
+          isDraft: true,
+          reviews: [review(MAINTAINER, 'a', 20, CHANGES)],
+          draftedOrReopened: DUE,
+        }),
+      ],
+    }),
+    { type: 'feedback', url: `https://github.com/review/${MAINTAINER}/20` },
   ],
   [
     'feedback, linking the first that is unanswered',
@@ -193,4 +207,39 @@ test('whenever the clock starts, one reminder goes out on the Thursday before th
     }
     assert.deepEqual(reminders, [removedAt - 4 * MS_PER_DAY], `assigned ${hours} hours in`);
   }
+});
+
+test('a scheduled sweep that starts late keeps an assignee the reminder left out', async t => {
+  const HOUR = 1 / 24;
+  const reminded = fakeGithub({ assigned: { [ASSIGNEE]: DUE - HOUR } });
+  await run(remind, reminded);
+  assert.deepEqual(reminded.calls.comments, []);
+
+  t.mock.timers.setTime(THURSDAY + (4 + 2 * HOUR) * MS_PER_DAY);
+  const swept = fakeGithub({ assigned: { [ASSIGNEE]: DUE + 4 + HOUR } });
+  await run(sweep, swept, 'schedule');
+  assert.deepEqual(swept.calls.unassigned, []);
+});
+
+test('reads the issues on every page, past the pull requests listed with them', async () => {
+  const github = fakeGithub({ assigned: { [ASSIGNEE]: DUE } });
+  const { data } = await github.rest.issues.listForRepo({});
+  const pages = [[{ number: 1, pull_request: {} }], data];
+  github.rest.issues.listForRepo = async ({ page = 1 }) => ({ data: pages[page - 1] ?? [] });
+  const { paginate } = github;
+  github.paginate = async (fn, params) =>
+    fn === github.rest.issues.listForRepo ? pages.flat() : paginate(fn, params);
+  await run(remind, github);
+
+  assert.deepEqual(github.calls.comments, [reminder(NO_PULL_REQUEST)]);
+});
+
+test('fails when the issues cannot be listed', async () => {
+  const github = fakeGithub();
+  github.rest.issues.listForRepo = async () => {
+    throw new Error('HTTP 502');
+  };
+  const core = await run(remind, github);
+
+  assert.equal(core.failed.length, 1);
 });

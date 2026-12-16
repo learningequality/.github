@@ -157,49 +157,19 @@ function openFindings(pullRequest, assignee) {
     .map(({ comments }) => new Date(comments.nodes[0].pullRequestReview.submittedAt));
 }
 
+/**
+ * The open issues of the repository. Throws when any page cannot be read, so that a partial list
+ * never passes for a complete one.
+ */
 async function getAllIssues(github, owner, repo) {
-  const allIssues = [];
-  let page = 1;
-  const perPage = 100;
-
-  // eslint-disable-next-line no-constant-condition
-  while (true) {
-    //console.log(`Fetching page ${page} of issues...`);
-
-    try {
-      const response = await github.rest.issues.listForRepo({
-        owner,
-        repo,
-        state: 'open',
-        per_page: perPage,
-        page: page,
-        filter: 'all',
-        pulls: false,
-      });
-
-      const issues = response.data.filter(issue => !issue.pull_request);
-
-      if (issues.length === 0) {
-        break; // No more issues to fetch
-      }
-
-      allIssues.push(...issues);
-      //console.log(`Fetched ${issues.length} issues (excluding PRs) from page ${page}`);
-
-      if (issues.length < perPage) {
-        break; // Last page has fewer items than perPage
-      }
-
-      page++;
-    } catch (error) {
-      // eslint-disable-next-line no-console
-      console.error(`Error fetching issues page ${page}:`, error);
-      break;
-    }
-  }
-
-  //console.log(`Total issues fetched (excluding PRs): ${allIssues.length}`);
-  return allIssues;
+  const issues = await github.paginate(github.rest.issues.listForRepo, {
+    owner,
+    repo,
+    state: 'open',
+    per_page: 100,
+  });
+  // The API lists pull requests as issues too
+  return issues.filter(issue => !issue.pull_request);
 }
 
 /**
@@ -307,21 +277,18 @@ function activityReader({ github, context }) {
       ...data.repository.pullRequest,
       assigneeCommits: await getAssigneeCommits(data.repository.pullRequest, assignee),
     };
+    const review = await firstUnansweredReview(pullRequest, assignee);
+    const feedback = review && { type: 'feedback', url: review.url };
     if (!isDraft) {
-      const review = await firstUnansweredReview(pullRequest, assignee);
-      return (
-        review && {
-          startedAt: new Date(review.submittedAt),
-          waitingFor: { type: 'feedback', url: review.url },
-        }
-      );
+      return review && { startedAt: new Date(review.submittedAt), waitingFor: feedback };
     }
     const startedAt = latest([
       pullRequest.createdAt,
       ...pullRequest.timelineItems.nodes.map(({ createdAt }) => createdAt),
       ...pullRequest.assigneeCommits.map(({ committedDate }) => committedDate),
     ]);
-    return { startedAt, waitingFor: { type: 'draft', url } };
+    // Marking a draft ready does not answer its feedback, only a commit does
+    return { startedAt, waitingFor: feedback ?? { type: 'draft', url } };
   }
 
   /**

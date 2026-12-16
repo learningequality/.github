@@ -27,12 +27,14 @@ module.exports = async ({ github, context, core }) => {
   try {
     const { owner, repo } = context.repo;
     const sweep = nextSweep();
-    const date = sweep.toLocaleDateString('en-GB', {
+    const day = sweep.toLocaleDateString('en-GB', {
       weekday: 'long',
       day: 'numeric',
       month: 'long',
       timeZone: 'UTC',
     });
+    // The sweep runs as the day starts in UTC, which is still Sunday in the Americas
+    const date = `${day} (UTC)`;
 
     const found = await findInactiveAssignees(owner, repo, { github, context, core }, sweep);
     for (const { issue, inactive } of found) {
