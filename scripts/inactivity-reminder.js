@@ -5,19 +5,20 @@ const {
   INACTIVITY_REMINDER_MARKER,
   LE_BOT_USERNAME,
 } = require('./constants');
-const { findInactiveAssignees, nextSweep } = require('./assignee-activity');
+const { findInactiveAssignees, sweepAfterReminder } = require('./assignee-activity');
 const { hasRecentBotComment, sendBotMessage } = require('./utils');
 
 // Less than a week, so that a reminder never hides the one due the next Thursday
 const REPEAT_WINDOW_MS = 6 * 24 * 60 * 60 * 1000;
 
 /**
- * Reminds every assignee whom the next sweep would unassign unless they act.
+ * Reminds every assignee whom the sweep would unassign unless they act: the next one, or the one
+ * after when the next is too close.
  */
 module.exports = async ({ github, context, core }) => {
   try {
     const { owner, repo } = context.repo;
-    const sweep = nextSweep();
+    const sweep = sweepAfterReminder();
     const day = sweep.toLocaleDateString('en-GB', {
       weekday: 'long',
       day: 'numeric',
@@ -37,8 +38,9 @@ module.exports = async ({ github, context, core }) => {
             INACTIVITY_REMINDER_MARKER(login),
             REPEAT_WINDOW_MS,
             { github, context, core },
+            { strict: true },
           );
-          if (!isReminded) {
+          if (isReminded === false) {
             const message = BOT_MESSAGE_INACTIVITY_REMINDER(login, waitingFor, date);
             await sendBotMessage(issue.number, message, { github, context });
           }

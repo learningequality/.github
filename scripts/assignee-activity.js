@@ -1,7 +1,10 @@
 // See docs/community-automations.md
 
-const { BOT_USERNAMES, INACTIVITY_DAYS, RTIBBLESBOT_USERNAME } = require('./constants');
+const { BOT_USERNAMES, INACTIVITY_DAYS, RTIBBLESBOT_USERNAME, SWEEP_TIME } = require('./constants');
 const { isMaintainer } = require('./utils');
+
+// Under the 4 days from Thursday's run to Monday's sweep, because scheduled runs start late
+const MIN_NOTICE_MS = 3 * 24 * 60 * 60 * 1000;
 
 const ISSUE_QUERY = `
   query ($owner: String!, $repo: String!, $number: Int!) {
@@ -379,15 +382,24 @@ async function findInactiveAssignees(owner, repo, { github, context, core }, at 
 }
 
 /**
- * When unassign-inactive-issues next runs after a given time: Mondays at 00:01 UTC, as in
- * automation-registry.yml.
+ * The time unassign-inactive-issues is scheduled for on the (UTC) day of the given time.
  */
-function nextSweep(after = Date.now()) {
-  const sweep = new Date(after);
-  const daysToMonday = (8 - sweep.getUTCDay()) % 7 || 7;
-  sweep.setUTCDate(sweep.getUTCDate() + daysToMonday);
-  sweep.setUTCHours(0, 1, 0, 0);
+function sweepTimeOn(time) {
+  return new Date(new Date(time).setUTCHours(SWEEP_TIME.hour, SWEEP_TIME.minute, 0, 0));
+}
+
+/**
+ * The sweep that a reminder sent at the given time warns about: the first one at least
+ * MIN_NOTICE_MS later.
+ */
+function sweepAfterReminder(sentAt = Date.now()) {
+  const earliest = new Date(new Date(sentAt).getTime() + MIN_NOTICE_MS);
+  const sweep = sweepTimeOn(earliest);
+  sweep.setUTCDate(sweep.getUTCDate() + ((SWEEP_TIME.weekday - sweep.getUTCDay() + 7) % 7));
+  if (sweep < earliest) {
+    sweep.setUTCDate(sweep.getUTCDate() + 7);
+  }
   return sweep;
 }
 
-module.exports = { findInactiveAssignees, nextSweep };
+module.exports = { findInactiveAssignees, sweepAfterReminder, sweepTimeOn };

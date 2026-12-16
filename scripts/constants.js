@@ -268,6 +268,9 @@ const BOT_MESSAGE_PULL_REQUEST_INACTIVE_CLOSED = (author, issueUrl) =>
   `If you're assigned to the issue again, a maintainer can reopen it.\n\n` +
   `Thank you for the work you've put in. 😊${GSOC_NOTE}`;
 
+// When unassign-inactive-issues runs, in UTC, as in its cron in automation-registry.yml
+const SWEEP_TIME = { weekday: 1, hour: 0, minute: 1 };
+
 const INACTIVITY_REMINDER_MARKER = author => `<!-- INACTIVITY_REMINDER: ${author} -->`;
 
 const INACTIVITY_REMINDERS = {
@@ -379,6 +382,7 @@ module.exports = {
   BOT_MESSAGE_LINK_WHICH_ISSUE,
   INACTIVITY_DAYS,
   BOT_MESSAGE_UNASSIGNED,
+  SWEEP_TIME,
   INACTIVITY_REMINDER_MARKER,
   BOT_MESSAGE_INACTIVITY_REMINDER,
   BOT_MESSAGE_PULL_REQUEST_INACTIVE_CLOSED,

@@ -158,9 +158,9 @@ function fakeGithub({
       issues: {
         listForRepo: async ({ labels }) => ({ data: labels ? [] : issues }),
         removeAssignees: async ({ assignees }) => calls.unassigned.push(...assignees),
-        listComments: async () => {
+        listComments: async ({ since }) => {
           if (failing === 'comments') throw httpError(500);
-          return { data: issueComments };
+          return { data: issueComments.filter(c => !since || c.created_at >= since) };
         },
         createComment: async ({ issue_number, body }) => {
           if (failing === 'comment' && issue_number === ISSUE) throw httpError(500);

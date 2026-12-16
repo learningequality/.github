@@ -4,7 +4,7 @@ const {
   INACTIVITY_REMINDER_MARKER,
   LE_BOT_USERNAME,
 } = require('./constants');
-const { findInactiveAssignees, nextSweep } = require('./assignee-activity');
+const { findInactiveAssignees, sweepAfterReminder, sweepTimeOn } = require('./assignee-activity');
 const { applyLink } = require('./pull-request-link');
 const {
   sweepIssueReviewLabels,
@@ -84,15 +84,22 @@ async function onlyReminded({ issue, inactive }, owner, repo, { github, core }, 
       since: new Date(Math.min(...inactive.map(({ startedAt }) => startedAt))).toISOString(),
       per_page: 100,
     });
-    return inactive.filter(({ login, startedAt }) =>
+    const isReminded = ({ login, startedAt }) =>
       comments.some(
         ({ user, body, created_at }) =>
           user?.login === LE_BOT_USERNAME &&
           body?.includes(INACTIVITY_REMINDER_MARKER(login)) &&
           new Date(created_at) >= startedAt &&
-          nextSweep(created_at) <= at,
-      ),
-    );
+          sweepAfterReminder(created_at) <= at,
+      );
+    const waiting = inactive.filter(assignee => !isReminded(assignee));
+    if (waiting.length > 0) {
+      const logins = waiting.map(({ login }) => login).join(', ');
+      core.warning(
+        `Keeping ${logins} on #${issue.number}: inactive, but with no reminder whose date has passed`,
+      );
+    }
+    return inactive.filter(isReminded);
   } catch (error) {
     core.warning(`Skipping #${issue.number}, as its reminders could not be read: ${error.message}`);
     return [];
@@ -132,7 +139,7 @@ module.exports = async ({ github, context, core }) => {
 
     // Scheduled runs start late. Measure at the scheduled time, as the reminder does, so that
     // nobody it left out is unassigned.
-    const at = context.eventName === 'schedule' ? new Date().setUTCHours(0, 1, 0, 0) : Date.now();
+    const at = context.eventName === 'schedule' ? sweepTimeOn(Date.now()) : Date.now();
     const found = await findInactiveAssignees(owner, repo, { github, context, core }, at);
     const inactiveByIssue = [];
     for (const { issue, inactive } of found) {

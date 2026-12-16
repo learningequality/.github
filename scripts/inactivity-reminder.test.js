@@ -17,12 +17,7 @@ const {
   reminderComment,
   review,
 } = require('./assignee-activity-fixtures');
-const {
-  BOT_MESSAGE_INACTIVITY_REMINDER,
-  INACTIVITY_REMINDER_MARKER,
-  LE_BOT_USERNAME,
-  RTIBBLESBOT_USERNAME,
-} = require('./constants');
+const { BOT_MESSAGE_INACTIVITY_REMINDER, RTIBBLESBOT_USERNAME } = require('./constants');
 
 const THURSDAY = Date.parse('2026-12-17T00:01:00Z');
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -48,9 +43,9 @@ async function run(script, github, eventName) {
   return core;
 }
 
-const reminder = (waitingFor, login = ASSIGNEE) => ({
+const reminder = (waitingFor, login = ASSIGNEE, date = 'Monday 21 December (UTC)') => ({
   number: ISSUE,
-  body: BOT_MESSAGE_INACTIVITY_REMINDER(login, waitingFor, 'Monday 21 December (UTC)'),
+  body: BOT_MESSAGE_INACTIVITY_REMINDER(login, waitingFor, date),
 });
 
 const NO_PULL_REQUEST = { type: 'pullRequest', url: null };
@@ -162,13 +157,60 @@ test('reminds each of two inactive assignees', async () => {
 test('a second run reminds only the assignee who has no reminder yet', async () => {
   const github = fakeGithub({
     assigned: { [ASSIGNEE]: DUE, another: DUE },
-    issueComments: [
-      { user: { login: LE_BOT_USERNAME }, body: INACTIVITY_REMINDER_MARKER(ASSIGNEE) },
-    ],
+    issueComments: [reminderComment(5)],
   });
   await run(remind, github);
 
   assert.deepEqual(github.calls.comments, [reminder(NO_PULL_REQUEST, 'another')]);
+});
+
+test("last week's reminder does not hide this week's", async () => {
+  const github = fakeGithub({
+    assigned: { [ASSIGNEE]: DUE },
+    issueComments: [reminderComment(7)],
+  });
+  await run(remind, github);
+
+  assert.deepEqual(github.calls.comments, [reminder(NO_PULL_REQUEST)]);
+});
+
+test('sends nothing when the earlier reminders cannot be read', async () => {
+  const github = fakeGithub({ assigned: { [ASSIGNEE]: DUE }, failing: 'comments' });
+  const core = await run(remind, github);
+
+  assert.deepEqual(github.calls.comments, []);
+  assert.equal(core.warnings.length, 1);
+});
+
+test('a scheduled run that starts late still names the coming Monday', async t => {
+  t.mock.timers.setTime(Date.parse('2026-12-17T20:00:00Z'));
+  const github = fakeGithub({ assigned: { [ASSIGNEE]: DUE + 1 } });
+  await run(remind, github);
+
+  assert.deepEqual(github.calls.comments, [reminder(NO_PULL_REQUEST)]);
+});
+
+test('a reminder sent by hand just before a sweep names the one after, which waits', async t => {
+  t.mock.timers.setTime(Date.parse('2026-12-20T23:00:00Z'));
+  const reminded = fakeGithub({ assigned: { [ASSIGNEE]: 20 } });
+  await run(remind, reminded);
+  assert.deepEqual(reminded.calls.comments, [
+    reminder(NO_PULL_REQUEST, ASSIGNEE, 'Monday 28 December (UTC)'),
+  ]);
+
+  for (const [now, unassigned] of [
+    ['2026-12-21T00:01:00Z', []],
+    ['2026-12-28T00:01:00Z', [ASSIGNEE]],
+  ]) {
+    t.mock.timers.setTime(Date.parse(now));
+    const sentDaysAgo = (Date.parse(now) - Date.parse('2026-12-20T23:00:00Z')) / MS_PER_DAY;
+    const swept = fakeGithub({
+      assigned: { [ASSIGNEE]: 20 + sentDaysAgo },
+      issueComments: [reminderComment(sentDaysAgo)],
+    });
+    await run(sweep, swept, 'schedule');
+    assert.deepEqual(swept.calls.unassigned, unassigned, now);
+  }
 });
 
 test('a reminder that fails to post does not stop the others', async () => {
@@ -231,7 +273,7 @@ test('a scheduled sweep that starts late keeps an assignee the reminder left out
 test('reads the issues on every page, past the pull requests listed with them', async () => {
   const github = fakeGithub({ assigned: { [ASSIGNEE]: DUE } });
   const { data } = await github.rest.issues.listForRepo({});
-  const pages = [[{ number: 1, pull_request: {} }], data];
+  const pages = [[{ number: 1, pull_request: {}, assignees: [{ login: ASSIGNEE }] }], data];
   github.rest.issues.listForRepo = async ({ page = 1 }) => ({ data: pages[page - 1] ?? [] });
   const { paginate } = github;
   github.paginate = async (fn, params) =>

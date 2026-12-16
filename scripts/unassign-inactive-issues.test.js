@@ -27,7 +27,7 @@ const {
 } = require('./constants');
 
 // Reminded long enough ago for the date in the reminder to have passed
-const REMINDED = 10;
+const REMINDED = 11;
 
 const fakeGithub = options =>
   fakeGithubWith({ issueComments: [reminderComment(REMINDED)], ...options });
@@ -370,31 +370,33 @@ const KEPT = [
       ],
     },
   ],
-  ['an assignee who got no reminder', { issueComments: [] }],
+  ['an assignee who got no reminder', { issueComments: [], warnings: 1 }],
   [
     'a reminder to another assignee of the issue',
-    { issueComments: [reminderComment(REMINDED, { assignee: 'another' })] },
+    { issueComments: [reminderComment(REMINDED, { assignee: 'another' })], warnings: 1 },
   ],
   [
     "a reminder's text posted by someone else",
-    { issueComments: [reminderComment(REMINDED, { login: ASSIGNEE })] },
+    { issueComments: [reminderComment(REMINDED, { login: ASSIGNEE })], warnings: 1 },
   ],
   [
     'a reminder from before their last progress',
     {
       assigned: { [ASSIGNEE]: OVERDUE },
       issueComments: [reminderComment(OVERDUE + 1)],
+      warnings: 1,
     },
   ],
-  ['a reminder sent just now', { issueComments: [reminderComment(0)] }],
-  ['comments that cannot be read', { failing: 'comments' }],
+  ['a reminder sent just now', { issueComments: [reminderComment(0)], warnings: 1 }],
+  ['comments that cannot be read', { failing: 'comments', warnings: 1 }],
   ['an organization member', { assigned: { [MAINTAINER]: LONG_AGO } }],
-  ['activity that cannot be read', { failing: 'activity' }],
-  ['a membership that cannot be read', { failing: 'membership' }],
+  ['activity that cannot be read', { failing: 'activity', warnings: 1 }],
+  ['a membership that cannot be read', { failing: 'membership', warnings: 1 }],
   [
     'a reviewer whose team cannot be read',
     {
       failing: 'team',
+      warnings: 1,
       pullRequests: [pullRequest({ reviews: [review(MAINTAINER, 'a', OVERDUE, CHANGES)] })],
     },
   ],
@@ -410,14 +412,14 @@ for (const [name, options] of REMOVED) {
   });
 }
 
-for (const [name, options] of KEPT) {
+for (const [name, { warnings = 0, ...options }] of KEPT) {
   test(`keeps: ${name}`, async () => {
     const github = fakeGithub(options);
     const core = await run(github);
 
     assert.deepEqual(github.calls, { ...github.calls, unassigned: [], comments: [], closed: [] });
     assert.equal(core.outputs.unassignments, '');
-    assert.equal(core.warnings.length, options.failing ? 1 : 0);
+    assert.equal(core.warnings.length, warnings);
     assert.deepEqual(core.failed, []);
   });
 }
@@ -436,6 +438,19 @@ test('unassigns only the inactive one of two assignees', async () => {
   assert.deepEqual(github.calls.comments, [
     { number: ISSUE, body: BOT_MESSAGE_UNASSIGNED([ASSIGNEE]) },
   ]);
+});
+
+test('unassigns two assignees whose clocks and reminders are weeks apart', async () => {
+  const github = fakeGithub({
+    assigned: { [ASSIGNEE]: LONG_AGO, another: OVERDUE },
+    issueComments: [
+      reminderComment(OVERDUE + 5),
+      reminderComment(REMINDED, { assignee: 'another' }),
+    ],
+  });
+  await run(github);
+
+  assert.deepEqual(github.calls.unassigned, [ASSIGNEE, 'another']);
 });
 
 test("a removal closes only the assignee's open linked pull requests", async () => {
