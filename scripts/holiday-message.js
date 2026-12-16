@@ -6,6 +6,7 @@ const { sendBotMessage, escapeIssueTitleForSlackMessage, hasRecentBotComment } =
 module.exports = async ({ github, context, core }) => {
   try {
     const repo = context.repo.repo;
+    const message = HOLIDAY_MESSAGE(process.env.HOLIDAY_MESSAGE_DATES?.trim());
 
     const isPullRequest = !!context.payload.pull_request;
     const number = isPullRequest
@@ -20,7 +21,7 @@ module.exports = async ({ github, context, core }) => {
 
     // post bot reply only when there are no same bot comments
     // in the past hour to prevent overwhelming issue comment section
-    const skipBot = await hasRecentBotComment(number, LE_BOT_USERNAME, HOLIDAY_MESSAGE, 3600000, {
+    const skipBot = await hasRecentBotComment(number, LE_BOT_USERNAME, message, 3600000, {
       github,
       context,
       core,
@@ -32,7 +33,7 @@ module.exports = async ({ github, context, core }) => {
       return;
     }
 
-    const botMessageUrl = await sendBotMessage(number, HOLIDAY_MESSAGE, { github, context, core });
+    const botMessageUrl = await sendBotMessage(number, message, { github, context, core });
 
     if (botMessageUrl) {
       const itemType = isPullRequest ? 'pull request' : 'issue';
