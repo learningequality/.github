@@ -1,0 +1,2 @@
+# Exemptions from scripts/privileged-workflow-guard.js: entries of {repo, workflow, rule, reason}; see docs/privileged-workflow-guard.md.
+[]
