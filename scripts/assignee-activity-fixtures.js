@@ -29,6 +29,7 @@ const review = (
   state,
   body,
   submittedAt: daysAgo(days),
+  url: `https://github.com/review/${login}/${days}`,
   commit: oid && { oid },
   comments: {
     nodes: [...Array(inline).fill({ replyTo: null }), ...Array(replies).fill({ replyTo: {} })],
@@ -83,7 +84,7 @@ const httpError = status => Object.assign(new Error(`HTTP ${status}`), { status 
 
 /**
  * assigned: days since each login was assigned. members: organization members.
- * failing: what to fail, of 'activity', 'membership', 'team' and 'close'.
+ * failing: what to fail, of 'activity', 'membership', 'team', 'close' and 'comment'.
  */
 function fakeGithub({
   assigned = { [ASSIGNEE]: LONG_AGO },
@@ -91,6 +92,7 @@ function fakeGithub({
   members = [MAINTAINER],
   failing = null,
   issueNumbers = [ISSUE],
+  issueComments = [],
 } = {}) {
   const calls = { unassigned: [], comments: [], closed: [], teamLookups: 0 };
   const issues = issueNumbers.map(number => ({
@@ -145,7 +147,9 @@ function fakeGithub({
       issues: {
         listForRepo: async ({ labels }) => ({ data: labels ? [] : issues }),
         removeAssignees: async ({ assignees }) => calls.unassigned.push(...assignees),
+        listComments: async () => ({ data: issueComments }),
         createComment: async ({ issue_number, body }) => {
+          if (failing === 'comment' && issue_number === ISSUE) throw httpError(500);
           calls.comments.push({ number: issue_number, body });
           return { data: { html_url: 'https://github.com/comment' } };
         },

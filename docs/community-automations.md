@@ -163,6 +163,16 @@ In `scripts/constants.js` set:
 - `BOT_MESSAGE_UNASSIGNED`: Comment on the issue
 - `BOT_MESSAGE_PULL_REQUEST_INACTIVE_CLOSED`: Comment on each pull request it closes
 
+# `inactivity-reminder`
+
+Every Thursday, reminds each assignee whom `unassign-inactive-issues` would unassign the next Monday unless they act. By then they have gone at least 10 days without progress, and each gets one reminder, 4 days before the removal. The same assignees are exempt or skipped.
+
+The comment goes on the issue and gives the date. It depends on what the assignee has to act on: unanswered feedback, a stalled draft, or no open pull request. It carries an `INACTIVITY_REMINDER` marker with their login, so running the workflow again posts no second one.
+
+In `scripts/constants.js` set:
+- `BOT_MESSAGE_INACTIVITY_REMINDER`: Reminder text
+- `INACTIVITY_REMINDERS`: The part of it that depends on what they have to act on
+
 # `pull-request-template`
 
 Fails the run when a pull request description does not carry the sections its template requires. It runs on `opened`, `edited` and `reopened`, so a corrected description clears the check. Maintainers and bots are exempt.

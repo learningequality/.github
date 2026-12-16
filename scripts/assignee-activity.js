@@ -255,13 +255,13 @@ function activityReader({ github, context }) {
   }
 
   /**
-   * When the first feedback the assignee has not answered was given, or null when they are
-   * waiting on us.
+   * The first review with feedback the assignee has not answered, or null when they are waiting
+   * on us.
    */
-  async function unansweredSince(pullRequest, assignee) {
+  async function firstUnansweredReview(pullRequest, assignee) {
     const findings = openFindings(pullRequest, assignee);
-    let maintainerSince = null;
-    let botSince = null;
+    let maintainerReview = null;
+    let botReview = null;
     for (const review of pullRequest.reviews.nodes) {
       const submittedAt = new Date(review.submittedAt);
       const isBot = isSame(review.author?.login, RTIBBLESBOT_USERNAME);
@@ -277,27 +277,27 @@ function activityReader({ github, context }) {
           review.state === 'CHANGES_REQUESTED' ||
           findings.some(raisedAt => raisedAt <= submittedAt);
         // A review that leaves nothing open answers the bot's earlier ones, not a maintainer's
-        botSince = asksForChanges ? (botSince ?? submittedAt) : null;
+        botReview = asksForChanges ? (botReview ?? review) : null;
       } else if (review.author && (await isKnownMaintainer(review.author.login))) {
         const hasNewComments = review.comments.nodes.some(({ replyTo }) => !replyTo);
         if (review.state === 'APPROVED' && !hasNewComments) {
-          maintainerSince = null;
-          botSince = null;
+          maintainerReview = null;
+          botReview = null;
           continue;
         }
         // A review with neither a body nor a new comment is a reply in an existing thread
         if (review.state === 'CHANGES_REQUESTED' || hasNewComments || review.body) {
-          maintainerSince = maintainerSince ?? submittedAt;
+          maintainerReview = maintainerReview ?? review;
         }
       }
     }
-    if (maintainerSince && botSince) {
-      return maintainerSince < botSince ? maintainerSince : botSince;
-    }
-    return maintainerSince ?? botSince;
+    const [first = null] = [maintainerReview, botReview]
+      .filter(Boolean)
+      .sort((a, b) => new Date(a.submittedAt) - new Date(b.submittedAt));
+    return first;
   }
 
-  async function pullRequestClock({ number, isDraft, repository }, assignee) {
+  async function pullRequestClock({ number, url, isDraft, repository }, assignee) {
     const data = await github.graphql(PULL_REQUEST_QUERY, {
       owner: repository.owner.login,
       repo: repository.name,
@@ -308,19 +308,28 @@ function activityReader({ github, context }) {
       assigneeCommits: await getAssigneeCommits(data.repository.pullRequest, assignee),
     };
     if (!isDraft) {
-      return unansweredSince(pullRequest, assignee);
+      const review = await firstUnansweredReview(pullRequest, assignee);
+      return (
+        review && {
+          startedAt: new Date(review.submittedAt),
+          waitingFor: { type: 'feedback', url: review.url },
+        }
+      );
     }
-    return latest([
+    const startedAt = latest([
       pullRequest.createdAt,
       ...pullRequest.timelineItems.nodes.map(({ createdAt }) => createdAt),
       ...pullRequest.assigneeCommits.map(({ committedDate }) => committedDate),
     ]);
+    return { startedAt, waitingFor: { type: 'draft', url } };
   }
 
   /**
-   * Returns { startedAt, openPullRequests } for an assignee of an issue. startedAt is when their
-   * inactivity clock started, or null while they are waiting on us. openPullRequests are their own
-   * open pull requests that close the issue. Throws when the activity cannot be read.
+   * Returns { startedAt, waitingFor, openPullRequests } for an assignee of an issue. startedAt is
+   * when their inactivity clock started, or null while they are waiting on us. waitingFor is what
+   * they have to act on: a type, 'feedback', 'draft' or 'pullRequest', and its URL.
+   * openPullRequests are their own open pull requests that close the issue. Throws when the
+   * activity cannot be read.
    */
   async function getClock(owner, repo, issueNumber, assignee) {
     const { repository } = await github.graphql(ISSUE_QUERY, { owner, repo, number: issueNumber });
@@ -340,15 +349,26 @@ function activityReader({ github, context }) {
     const openPullRequests = pullRequests.filter(({ state }) => state === 'OPEN');
     if (!openPullRequests.length) {
       const closed = pullRequests.map(({ closedAt }) => closedAt);
-      return { startedAt: latest([assignedAt, ...closed]), openPullRequests };
+      return {
+        startedAt: latest([assignedAt, ...closed]),
+        waitingFor: { type: 'pullRequest', url: null },
+        openPullRequests,
+      };
     }
 
     const clocks = [];
     for (const pullRequest of openPullRequests) {
       clocks.push(await pullRequestClock(pullRequest, assignee));
     }
-    const startedAt = clocks.includes(null) ? null : latest([assignedAt, ...clocks]);
-    return { startedAt, openPullRequests };
+    if (clocks.includes(null)) {
+      return { startedAt: null, waitingFor: null, openPullRequests };
+    }
+    const last = clocks.reduce((a, b) => (b.startedAt > a.startedAt ? b : a));
+    return {
+      startedAt: latest([assignedAt, last.startedAt]),
+      waitingFor: last.waitingFor,
+      openPullRequests,
+    };
   }
 
   return { getClock };
