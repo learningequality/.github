@@ -286,7 +286,7 @@ Sends a holiday message to community pull requests and issue comments.
 
 Two organization variables control it. An organization owner can change them under **Settings > Secrets and variables > Actions > Variables**, with access for all repositories:
 - `HOLIDAY_MESSAGE_ENABLED`: The message is sent only while this is `true`
-- `HOLIDAY_MESSAGE_DATES`: The dates to give, such as `December 21 to January 5`. Without it, the message gives no dates
+- `HOLIDAY_MESSAGE_DATES`: The dates to give, such as `December 21 to January 4`. Without it, the message gives no dates
 
 Before the break, set the dates first, then set `HOLIDAY_MESSAGE_ENABLED` to `true`. After it, set that to `false` or delete it. Neither needs a commit, and both apply from the next pull request or comment.
 
