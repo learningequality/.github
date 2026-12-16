@@ -218,7 +218,11 @@ Configure the following constants in `scripts/constants.js`:
 
 Sends a holiday message to community pull requests and issue comments.
 
-In `scripts/contants.js` set:
-- `HOLIDAY_MESSAGE`: Message text
+It is sent only during the break, between two dates that the message also gives. An organization owner sets them before each break, under **Settings > Secrets and variables > Actions > Variables**, with access for all repositories:
+- `HOLIDAY_MESSAGE_START_DATE`: The first day of the break, such as `2026-12-21`
+- `HOLIDAY_MESSAGE_END_DATE`: The last day of the break, such as `2027-01-04`
 
-Before/after holidays, toggle `enabled:` for `holiday-message` in [`automation-registry.yml`](../automation-registry.yml) and regenerate (see [the automation entry point](./automation.md)) - no per-repo changes needed.
+Both days count in full, in UTC. A change needs no commit, and applies from the next pull request or comment. To stop the message early, delete either variable. If a date is not valid, the run sends nothing and logs a warning.
+
+In `scripts/constants.js` set:
+- `HOLIDAY_MESSAGE`: Message text

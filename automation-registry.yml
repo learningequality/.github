@@ -74,16 +74,15 @@ automations:
       LE_BOT_APP_ID: required
       LE_BOT_PRIVATE_KEY: required
   - name: holiday-message
-    # Seasonal. The leaf has no date guard, so this must be flipped on before
-    # the holidays and off after them.
-    enabled: false
+    # Leave this enabled: two organization variables hold the dates it runs between.
+    enabled: true
     leaf: holiday-message.yml
     on:
       pull_request_target:
         types: [opened]
       issue_comment:
         types: [created]
-    if: "(github.event_name == 'pull_request_target' && github.event.action == 'opened') || (github.event_name == 'issue_comment' && github.event.action == 'created')"
+    if: "vars.HOLIDAY_MESSAGE_START_DATE && vars.HOLIDAY_MESSAGE_END_DATE && ((github.event_name == 'pull_request_target' && github.event.action == 'opened') || (github.event_name == 'issue_comment' && github.event.action == 'created'))"
     secrets:
       LE_BOT_APP_ID: required
       LE_BOT_PRIVATE_KEY: required
