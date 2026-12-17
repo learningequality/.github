@@ -295,3 +295,18 @@ While it is on, the message is sent from the first day to the last, in UTC, and 
 
 In `scripts/constants.js` set:
 - `HOLIDAY_MESSAGE`: Message text
+
+# `contribution-opportunities`
+
+Posts a summary of contribution opportunities to the public `#dev-community` Slack channel on Monday, Wednesday, and Friday.
+
+- Runs from `.github/workflows/contribution-opportunities.yml` in this repo, not through `automation-registry.yml`.
+- Counts help wanted issues assigned in the past 7 days, unassigned help wanted issues, and community reviews in `COMMUNITY_REPOS`, followed by guidance for when there are no help wanted issues.
+- Posts through the `SLACK_PUBLIC_DEV_COMMUNITY_WEBHOOK_URL` secret on this repo.
+
+In `scripts/constants.js` set:
+- `COMMUNITY_REPOS`: Repositories counted
+- `ISSUE_LABEL_HELP_WANTED`, `LABEL_COMMUNITY_REVIEW`: Labels counted
+- `SLACK_MESSAGE_CONTRIBUTION_OPPORTUNITIES`: Message text
+- `HELP_WANTED_ISSUES_URL`, `COMMUNITY_REVIEW_PULLS_URL`: Org-wide lists linked from the counts
+- `COMMUNITY_REVIEW_GUIDANCE_URL`: Community review guidance link

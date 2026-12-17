@@ -12,6 +12,9 @@ days. Run it by hand with `dry_run` to log the rows without writing, or a larger
 Nor is the [privileged workflow guard](privileged-workflow-guard.md), which an org ruleset runs on
 every repo's pull requests.
 
+`contribution-opportunities.yml` is another standalone workflow here (see
+[community automations](./community-automations.md#contribution-opportunities)).
+
 ## How it fits together
 
 ```

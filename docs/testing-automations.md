@@ -35,6 +35,12 @@ Keep that account out of the organization. Adding it makes these automations ski
 Test it from a branch with `gh workflow run update-pr-spreadsheet.yml --ref <branch> -f dry_run=true`,
 which logs the rows it would write.
 
+## Testing the contribution opportunities summary
+
+Test it from a branch with
+`gh workflow run contribution-opportunities.yml --ref <branch> -f dry_run=true`, which logs the
+message instead of posting it to `#dev-community`.
+
 ## Testing the sync workflow
 
 Run `Sync automation template` from the Actions tab with `only` set to `test-actions`. This limits
