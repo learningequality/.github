@@ -51,6 +51,9 @@ jobs:
       - name: Run script
         id: script
         uses: actions/github-script@v9
+        env:
+          HOLIDAY_MESSAGE_START_DATE: ${{ vars.HOLIDAY_MESSAGE_START_DATE }}
+          HOLIDAY_MESSAGE_END_DATE: ${{ vars.HOLIDAY_MESSAGE_END_DATE }}
         with:
           github-token: ${{ steps.generate-token.outputs.token }}
           script: |

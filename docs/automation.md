@@ -69,9 +69,10 @@ leaf workflow as an empty string, and every automation that needs it fails at ru
 
 ## Adding or toggling an automation
 
-1. Edit `automation-registry.yml`: add a new entry, or flip an existing one's `enabled: true/false`
-   (e.g. to switch `holiday-message` on/off seasonally - no per-repo changes needed, every consumer
-   picks it up the next time they pull `automation.yml@main`).
+1. Edit `automation-registry.yml`: add a new entry, or flip an existing one's `enabled: true/false`.
+   No per-repo changes are needed: every consumer picks it up the next time they pull
+   `automation.yml@main`. `holiday-message` is turned on and off with an organization variable
+   instead (see [Community automations](./community-automations.md)).
 2. Run `node scripts/generate-automation.js` to regenerate `automation.yml`, the group workflows,
    `automation-template.yml`, and `automation-caller.yml`.
 3. Commit the registry change together with the regenerated files (pre-commit will refuse the
