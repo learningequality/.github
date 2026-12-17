@@ -1,4 +1,10 @@
-const { ASSIGN_COOLDOWN_DAYS } = require('./constants');
+const {
+  BOT_MESSAGE_PULL_REQUEST_INACTIVE_CLOSED,
+  BOT_MESSAGE_UNASSIGNED,
+  INACTIVITY_DAYS,
+} = require('./constants');
+const assigneeActivity = require('./assignee-activity');
+const { applyLink } = require('./pull-request-link');
 const {
   sweepIssueReviewLabels,
   closeIssuesMissingTemplate,
@@ -18,18 +24,25 @@ const formatUnassignments = unassignments => {
         issueNumber: curr.issueNumber,
         issueUrl: curr.issueUrl,
         users: [],
+        closedPullRequests: [],
       };
     }
     acc[key].users.push(curr.user);
+    acc[key].closedPullRequests.push(...curr.closedPullRequests);
     return acc;
   }, {});
 
   // Format the grouped unassignments
   return Object.values(groupedByIssue)
-    .map(
-      ({ users, repo, issueNumber, issueUrl }) =>
-        `${users.map(u => `@${u}`).join(', ')} from <${issueUrl}|${repo}#${issueNumber}>`,
-    )
+    .map(({ users, repo, issueNumber, issueUrl, closedPullRequests }) => {
+      const closed = closedPullRequests
+        .map(pr => `<${pr.url}|${pr.repository.name}#${pr.number}>`)
+        .join(', ');
+      return (
+        `${users.map(u => `@${u}`).join(', ')} from <${issueUrl}|${repo}#${issueNumber}>` +
+        (closed ? ` (closed ${closed})` : '')
+      );
+    })
     .join(', ');
 };
 
@@ -78,167 +91,54 @@ async function getAllIssues(github, owner, repo) {
   return allIssues;
 }
 
-const checkLinkedPRs = async (issue, github, owner, repo) => {
-  try {
-    if (!issue || !issue.number) {
-      // eslint-disable-next-line no-console
-      console.error('Invalid issue object received:', issue);
-      return new Set(); // Return empty Set instead of false
-    }
-
-    let linkedPRs = new Set();
-
-    // Method 1: Check timeline with enhanced connected event handling
-    try {
-      const { data: timelineEvents } = await github.rest.issues.listEventsForTimeline({
-        owner,
-        repo,
-        issue_number: issue.number,
-        per_page: 100,
-      });
-
-      for (const event of timelineEvents) {
-        if (
-          // Check if the event type is 'connected' or 'cross-referenced'.
-          // These events indicate that GitHub automatically linked the issue
-          // to a PR based on commit messages or references.
-          event.event === 'connected' ||
-          event.event === 'cross-referenced' ||
-          // Look for a 'referenced' event that includes a commit ID and a linked PR.
-          // This implies that the commit in a PR mentions the issue, suggesting a connection.
-          (event.event === 'referenced' &&
-            event?.commit_id &&
-            event?.source?.issue?.pull_request) ||
-          // Check for a 'closed' event that has an associated commit and a linked PR.
-          // This typically means the issue was closed by a commit referenced in the PR.
-          (event.event === 'closed' && event?.commit_id && event?.source?.issue?.pull_request) ||
-          // Confirm a 'connected' event where the linked PR is not merged yet.
-          // This ensures that we consider PRs that are still open and haven't been merged.
-          (event.event === 'connected' && event?.source?.issue?.pull_request?.merged === false)
-        ) {
-          try {
-            //issue.number is used because every pull request is also an issue.
-            //Some GitHub events only provide the issue object, so using issue.number
-            // ensures consistent access to the PR number across events.
-            let prNumber = event?.source?.issue?.number;
-
-            if (!prNumber && event?.source?.pull_request?.number) {
-              prNumber = event.source.pull_request.number;
-            }
-
-            if (prNumber) {
-              //console.log(`Checking PR #${prNumber} from timeline event`);
-              const { data: pr } = await github.rest.pulls.get({
-                owner,
-                repo,
-                pull_number: prNumber,
-              });
-
-              if (pr && pr.state === 'open') {
-                //console.log(`Found valid linked PR #${prNumber} (${pr.state})`);
-                linkedPRs.add(prNumber);
-              }
-            } else {
-              // Fallback for PRs linked via GitHub UI where PR number
-              // cannot be retrieved from the payload
-              //console.log('found pr linked in the issue');
-              linkedPRs.add(1); // Adds a placeholder to indicate a linked PR was found
-            }
-          } catch (e) {
-            //console.log(`Error fetching PR details:`, e.message);
-          }
-        }
-      }
-    } catch (timelineError) {
-      // eslint-disable-next-line no-console
-      console.error(`Error fetching timeline for issue #${issue.number}:`, timelineError.message);
-    }
-
-    // Method 2: Search for PRs that mention this issue using the updated endpoint
-    try {
-      const searchQuery = `repo:${owner}/${repo} type:pr is:open ${issue.number} in:body,title`;
-
-      const searchResult = await github.request('GET /search/issues', {
-        q: searchQuery,
-        advanced_search: true, // Enable advanced search
-        headers: {
-          Accept: 'application/vnd.github+json',
-        },
-      });
-
-      // Local regex for "closes/fixes/resolves #123"
-      const closingRegex = new RegExp(
-        `(?:close|closes|closed|fix|fixes|fixed|resolve|resolves|resolved)\\s*:?\\s*#${issue.number}`,
-        'i',
-      );
-
-      for (const prItem of searchResult.data.items || []) {
-        if (prItem.pull_request && prItem.number) {
-          const prDetails = await github.rest.pulls.get({
-            owner,
-            repo,
-            pull_number: prItem.number,
-          });
-
-          if (prDetails.data.state === 'open') {
-            const prBody = prDetails.data.body || '';
-            const prTitle = prDetails.data.title || '';
-            if (closingRegex.test(prBody) || closingRegex.test(prTitle)) {
-              linkedPRs.add(prItem.number);
-            }
-          }
-        }
-      }
-    } catch (searchError) {
-      //console.log('Search API error:', searchError.message);
-    }
-    // Return the Set of linked PR numbers (always return a Set)
-    return linkedPRs;
-  } catch (error) {
-    // eslint-disable-next-line no-console
-    console.error(`Error in checkLinkedPRs for issue #${issue.number}:`, error);
-    return new Set(); // Return empty Set instead of false
+/**
+ * Whether the user is the repository owner or an organization member. Throws when that cannot be
+ * established, so that a failed lookup never unassigns a member.
+ */
+async function isMember(owner, username, github) {
+  if (username === owner) {
+    return true;
   }
-};
-
-// Function to check user membership and ownership
-const checkUserMembership = async (owner, repo, username, github) => {
   try {
-    // Check if the user is an owner of the repository
-    const repoDetails = await github.rest.repos.get({
-      owner,
-      repo,
-    });
-
-    // Check if the repository owner matches the username
-    if (repoDetails.data.owner.login === username) {
-      //console.log(`${username} is the repository owner`);
-      return true;
-    }
-
-    // Check if the user is an organization member
-    try {
-      await github.rest.orgs.getMembershipForUser({
-        org: owner,
-        username: username,
-      });
-      //console.log(`${username} is an organization member`);
-      return true;
-    } catch (orgError) {
-      //console.log(`${username} is not an organization member`);
+    await github.rest.orgs.getMembershipForUser({ org: owner, username });
+    return true;
+  } catch (error) {
+    if (error.status === 404) {
       return false;
     }
-  } catch (error) {
-    // eslint-disable-next-line no-console
-    console.error(`Error checking user membership for ${username}:`, error);
-    return false;
+    throw error;
   }
-};
+}
+
+/**
+ * Closes the pull requests of an unassigned contributor. Returns the ones it closed.
+ */
+async function closePullRequests(pullRequests, assignee, issueUrl, { github, core }) {
+  const closed = [];
+  for (const pullRequest of pullRequests) {
+    const { number, url, repository } = pullRequest;
+    const message = BOT_MESSAGE_PULL_REQUEST_INACTIVE_CLOSED(assignee, issueUrl);
+    try {
+      await applyLink(
+        repository.owner.login,
+        repository.name,
+        number,
+        { action: 'close', message },
+        { github, core },
+      );
+      closed.push(pullRequest);
+    } catch (error) {
+      core.warning(`Failed to close ${url}: ${error.message}`);
+    }
+  }
+  return closed;
+}
 
 module.exports = async ({ github, context, core }) => {
   try {
     const unassignments = [];
-    const inactivityThresholdMs = 30 * 24 * 60 * 60 * 1000; // for 1 month
+    const inactivityThresholdMs = INACTIVITY_DAYS * 24 * 60 * 60 * 1000;
+    const { getClock } = assigneeActivity({ github, context });
 
     const [owner, repo] = context.payload.repository.full_name.split('/');
     //console.log(`Processing repository: ${owner}/${repo}`);
@@ -270,6 +170,9 @@ module.exports = async ({ github, context, core }) => {
     const issues = await getAllIssues(github, owner, repo);
     //console.log(`Processing ${issues.length} open issues`);
 
+    // Read every clock before acting: closing a pull request restarts the clock of any other
+    // issue it is linked to.
+    const inactiveByIssue = [];
     for (const issue of issues) {
       if (!issue || !issue.number) {
         // eslint-disable-next-line no-console
@@ -291,80 +194,61 @@ module.exports = async ({ github, context, core }) => {
         continue;
       }
 
-      // Check if issue is inactive
-      const lastActivity = new Date(issue.updated_at);
-      const now = new Date();
-
-      if (now - lastActivity <= inactivityThresholdMs) {
-        //console.log(`Issue #${issue.number} is still active, skipping`);
-        continue;
-      }
-
-      //console.log(`Checking for linked PRs for issue #${issue.number}`);
-      const hasOpenPRs = await checkLinkedPRs(issue, github, owner, repo);
-
-      if (hasOpenPRs.size > 0) {
-        //console.log(`Issue #${issue.number} has open PRs, skipping unassignment`);
-        continue;
-      }
-
-      //console.log(`Processing inactive issue #${issue.number} with no open PRs`);
-
-      const inactiveAssignees = [];
-      const activeAssignees = [];
-
-      for (const assignee of assignees) {
-        if (!assignee || !assignee.login) {
-          //console.log('Skipping invalid assignee:', assignee);
-          continue;
-        }
-
-        if (
-          assignee.site_admin ||
-          (await checkUserMembership(owner, repo, assignee.login, github))
-        ) {
-          activeAssignees.push(assignee.login);
-          //console.log(`${assignee.login} is an active member, keeping assignment`);
-        } else {
-          inactiveAssignees.push(assignee.login);
-          //console.log(`${assignee.login} is inactive, will be unassigned`);
+      const inactive = [];
+      for (const { login, site_admin } of assignees) {
+        try {
+          if (site_admin || (await isMember(owner, login, github))) {
+            continue;
+          }
+          const { startedAt, openPullRequests } = await getClock(owner, repo, issue.number, login);
+          if (startedAt && Date.now() - startedAt >= inactivityThresholdMs) {
+            inactive.push({ login, openPullRequests });
+          }
+        } catch (error) {
+          core.warning(
+            `Skipping ${login} on #${issue.number}, as their activity or membership could not be read: ` +
+              error.message,
+          );
         }
       }
 
-      if (inactiveAssignees.length === 0) {
-        //console.log(`No inactive assignees for issue #${issue.number}, skipping`);
-        continue;
+      if (inactive.length > 0) {
+        inactiveByIssue.push({ issue, inactive });
       }
+    }
 
+    const handledPullRequests = new Set();
+    for (const { issue, inactive } of inactiveByIssue) {
       try {
-        // Update issue assignees
-        await github.rest.issues.update({
+        const logins = inactive.map(({ login }) => login);
+        await github.rest.issues.removeAssignees({
           owner,
           repo,
           issue_number: issue.number,
-          assignees: activeAssignees,
+          assignees: logins,
         });
-        //console.log(`Successfully unassigned users from issue #${issue.number}`);
 
-        // Add comment
-        const mentionList = inactiveAssignees.map(login => `@${login}`).join(', ');
-        await github.rest.issues.createComment({
-          owner,
-          repo,
-          issue_number: issue.number,
-          body: `Automatically unassigning ${mentionList} due to inactivity (no comments or updates) for 1 month. **You can't self-assign issues for the next ${ASSIGN_COOLDOWN_DAYS} days.** After that, you're welcome to pick up this or another issue. Thank you!`,
-        });
-        //console.log(`Added comment to issue #${issue.number}`);
-
-        // Record unassignments
-        inactiveAssignees.forEach(login => {
+        for (const { login, openPullRequests } of inactive) {
+          const toClose = openPullRequests.filter(({ url }) => !handledPullRequests.has(url));
+          toClose.forEach(({ url }) => handledPullRequests.add(url));
           unassignments.push({
             user: login,
             repo,
             owner,
             issueNumber: issue.number,
-            issueUrl: `https://github.com/${owner}/${repo}/issues/${issue.number}`,
+            issueUrl: issue.html_url,
+            closedPullRequests: await closePullRequests(toClose, login, issue.html_url, {
+              github,
+              core,
+            }),
           });
+        }
+
+        await github.rest.issues.createComment({
+          owner,
+          repo,
+          issue_number: issue.number,
+          body: BOT_MESSAGE_UNASSIGNED(logins),
         });
       } catch (issueError) {
         // eslint-disable-next-line no-console
