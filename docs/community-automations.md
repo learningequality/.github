@@ -127,6 +127,16 @@ When nothing is linked, the automation reads the description for open issues in 
 
 It runs on `opened`, and again on `edited` when the description changes. An edit sends no reply: it closes, labels, or removes `unlinked` by the rules above, and starts review only on a pull request that carried `unlinked`.
 
+Every reply also states facts about the author's account, one line each, for maintainers and `rtibblesbot`; none changes what the automation does. The marker field follows each:
+
+- `age`: days since the account was created
+- `recent`, `repos`: pull requests opened across GitHub in the past `ACCOUNT_RECENT_DAYS` (7) days, and how many repositories the first 100 of them span (`+` when there were more)
+- `opened`, `closed`, `unmerged`: pull requests it opened across GitHub in the past `ACCOUNT_CLOSED_DAYS` (90) days, how many of those are closed, and how many of the closed are unmerged
+- `org_unmerged`: its pull requests in the organization closed unmerged
+- `hidden`: `GET /users/{login}` answers 404, as GitHub does for an account it flags as spam; search refuses such a login, so this is the only line
+
+The reply ends with `<!-- ACCOUNT_SIGNALS: <fields> -->`, space-separated `name=value` in the order above, then `unread` if any read failed; a field whose read failed is left out. `learningequality/coding-agent` parses it from comments by `learning-equality-bot[bot]`, so keep the format.
+
 The weekly `unassign-inactive-issues` run closes every open pull request labelled `unlinked` for longer than `PR_UNLINKED_MAX_DAYS` days, except a close contributor's. It re-reads the links first, because a link added from the Development sidebar fires no `edited` event: a pull request now linked to its author's issue loses the label and starts review instead.
 
 In `scripts/constants.js` set:
@@ -138,6 +148,8 @@ In `scripts/constants.js` set:
 - `BOT_MESSAGE_PULL_REQUEST_UNASSIGNED`: Closing message when the issue is assigned to no one
 - `BOT_MESSAGE_PULL_REQUEST_UNLINKED_CLOSED`: Closing message from the sweep when still no issue is linked
 - `PR_UNLINKED_MAX_DAYS`: How long `unlinked` stays on before the sweep closes the pull request
+- `ACCOUNT_*`: The account signals' thresholds, and `ACCOUNT_SIGNALS_MARKER` the marker
+- `BOT_MESSAGE_ACCOUNT_*`: Each account signal's line
 
 # `unassign-inactive-issues`
 
