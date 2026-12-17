@@ -3,171 +3,34 @@ const assert = require('node:assert/strict');
 
 const sweep = require('./unassign-inactive-issues');
 const {
+  ASSIGNEE,
+  CHANGES,
+  ISSUE,
+  ISSUE_URL,
+  LONG_AGO,
+  MAINTAINER,
+  OVERDUE,
+  OWNER,
+  RECENT,
+  REPO,
+  commit,
+  fakeGithub: fakeGithubWith,
+  finding,
+  pullRequest,
+  reminderComment,
+  review,
+} = require('./assignee-activity-fixtures');
+const {
   BOT_MESSAGE_PULL_REQUEST_INACTIVE_CLOSED,
   BOT_MESSAGE_UNASSIGNED,
-  INACTIVITY_DAYS,
   RTIBBLESBOT_USERNAME,
 } = require('./constants');
 
-const OWNER = 'learningequality';
-const REPO = 'kolibri';
-const ISSUE = 10;
-const ISSUE_URL = `https://github.com/${OWNER}/${REPO}/issues/${ISSUE}`;
-const ASSIGNEE = 'contributor';
-const MAINTAINER = 'maintainer';
-const LONG_AGO = INACTIVITY_DAYS * 3;
-const OVERDUE = INACTIVITY_DAYS + 1;
-const RECENT = INACTIVITY_DAYS - 1;
+// Reminded long enough ago for the date in the reminder to have passed
+const REMINDED = 11;
 
-const daysAgo = days => new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
-
-const commit = (oid, days, login = ASSIGNEE) => ({
-  commit: { oid, committedDate: daysAgo(days), author: { user: login && { login } } },
-});
-
-// inline: new inline comments. replies: replies in existing threads.
-const review = (
-  login,
-  oid,
-  days,
-  { state = 'COMMENTED', body = '', inline = 0, replies = 0 } = {},
-) => ({
-  author: { login },
-  state,
-  body,
-  submittedAt: daysAgo(days),
-  commit: oid && { oid },
-  comments: {
-    nodes: [...Array(inline).fill({ replyTo: null }), ...Array(replies).fill({ replyTo: {} })],
-  },
-});
-
-// A thread rtibblesbot opened in a review of the given commit, the given days ago
-const finding = (oid, days, { label = 'nitpick', resolvedBy = null } = {}) => ({
-  isResolved: Boolean(resolvedBy),
-  resolvedBy: resolvedBy && { login: resolvedBy },
-  comments: {
-    nodes: [
-      {
-        author: { login: RTIBBLESBOT_USERNAME },
-        body: `**${label}:** something`,
-        originalCommit: { oid },
-        // Just before the review made for the same day, which reads the clock separately
-        pullRequestReview: { submittedAt: daysAgo(days + 0.001) },
-      },
-    ],
-  },
-});
-
-const pullRequest = ({
-  number = 20,
-  author = ASSIGNEE,
-  state = 'OPEN',
-  isDraft = false,
-  created = LONG_AGO,
-  closed = null,
-  commits = [commit('a', LONG_AGO)],
-  reviews = [],
-  threads = [],
-  draftedOrReopened = null,
-} = {}) => ({
-  number,
-  url: `https://github.com/${OWNER}/${REPO}/pull/${number}`,
-  state,
-  isDraft,
-  createdAt: daysAgo(created),
-  closedAt: closed === null ? null : daysAgo(closed),
-  author: { login: author },
-  repository: { name: REPO, owner: { login: OWNER } },
-  commits: { nodes: commits },
-  reviews: { nodes: reviews },
-  reviewThreads: { nodes: threads },
-  timelineItems: {
-    nodes: draftedOrReopened === null ? [] : [{ createdAt: daysAgo(draftedOrReopened) }],
-  },
-});
-
-const httpError = status => Object.assign(new Error(`HTTP ${status}`), { status });
-
-/**
- * assigned: days since each login was assigned, or a list of them. members: organization members.
- * failing: what to fail, of 'activity', 'pagination', 'membership', 'team' and 'close'.
- */
-function fakeGithub({
-  assigned = { [ASSIGNEE]: LONG_AGO },
-  pullRequests = [],
-  members = [MAINTAINER],
-  failing = null,
-  issueNumbers = [ISSUE],
-} = {}) {
-  const calls = { unassigned: [], comments: [], closed: [], teamLookups: 0 };
-  const issues = issueNumbers.map(number => ({
-    number,
-    html_url: `https://github.com/${OWNER}/${REPO}/issues/${number}`,
-    // Other people's comments keep the issue itself active
-    updated_at: daysAgo(0),
-    assignees: Object.keys(assigned).map(login => ({ login })),
-  }));
-  return {
-    calls,
-    paginate: async (fn, params) => (await fn(params)).data,
-    graphql: async (query, variables) => {
-      if (failing === 'activity') throw httpError(502);
-      if (query.includes('issue(number')) {
-        return {
-          repository: {
-            issue: {
-              timelineItems: {
-                nodes: Object.entries(assigned).flatMap(([login, days]) =>
-                  [].concat(days).map(day => ({ createdAt: daysAgo(day), assignee: { login } })),
-                ),
-              },
-              closedByPullRequestsReferences: {
-                pageInfo: { hasNextPage: failing === 'pagination' },
-                nodes: pullRequests,
-              },
-            },
-          },
-        };
-      }
-      return { repository: { pullRequest: pullRequests.find(p => p.number === variables.number) } };
-    },
-    rest: {
-      repos: { get: async () => ({ data: { owner: { login: OWNER } } }) },
-      orgs: {
-        getMembershipForUser: async ({ username }) => {
-          if (failing === 'membership') throw httpError(500);
-          if (!members.includes(username)) throw httpError(404);
-          return { data: { state: 'active' } };
-        },
-      },
-      teams: {
-        getMembershipForUserInOrg: async ({ username }) => {
-          calls.teamLookups++;
-          if (failing === 'team') throw httpError(500);
-          if (username !== MAINTAINER) throw httpError(404);
-          return { data: { state: 'active' } };
-        },
-      },
-      issues: {
-        listForRepo: async ({ labels }) => ({ data: labels ? [] : issues }),
-        removeAssignees: async ({ assignees }) => calls.unassigned.push(...assignees),
-        createComment: async ({ issue_number, body }) => {
-          calls.comments.push({ number: issue_number, body });
-          return { data: { html_url: 'https://github.com/comment' } };
-        },
-      },
-      pulls: {
-        update: async ({ pull_number, state }) => {
-          if (failing === 'close') throw httpError(403);
-          calls.closed.push({ number: pull_number, state });
-          const closing = pullRequests.find(p => p.number === pull_number);
-          Object.assign(closing, { state: 'CLOSED', closedAt: daysAgo(0) });
-        },
-      },
-    },
-  };
-}
+const fakeGithub = options =>
+  fakeGithubWith({ issueComments: [reminderComment(REMINDED)], ...options });
 
 async function run(github) {
   const core = {
@@ -186,8 +49,6 @@ async function run(github) {
   await sweep({ github, context, core });
   return core;
 }
-
-const CHANGES = { state: 'CHANGES_REQUESTED', body: 'Please fix' };
 
 const SUMMARY_FINDING = { body: 'CI passing.\n\n- **suggestion:** rename X' };
 
@@ -620,14 +481,34 @@ const KEPT = [
       ],
     },
   ],
+  ['an assignee who got no reminder', { issueComments: [], warnings: 1 }],
+  [
+    'a reminder to another assignee of the issue',
+    { issueComments: [reminderComment(REMINDED, { assignee: 'another' })], warnings: 1 },
+  ],
+  [
+    "a reminder's text posted by someone else",
+    { issueComments: [reminderComment(REMINDED, { login: ASSIGNEE })], warnings: 1 },
+  ],
+  [
+    'a reminder from before their last progress',
+    {
+      assigned: { [ASSIGNEE]: OVERDUE },
+      issueComments: [reminderComment(OVERDUE + 1)],
+      warnings: 1,
+    },
+  ],
+  ['a reminder sent just now', { issueComments: [reminderComment(0)], warnings: 1 }],
+  ['comments that cannot be read', { failing: 'comments', warnings: 1 }],
   ['an organization member', { assigned: { [MAINTAINER]: LONG_AGO } }],
-  ['activity that cannot be read', { failing: 'activity' }],
-  ['too many linked pull requests to read', { failing: 'pagination' }],
-  ['a membership that cannot be read', { failing: 'membership' }],
+  ['activity that cannot be read', { failing: 'activity', warnings: 1 }],
+  ['too many linked pull requests to read', { failing: 'pagination', warnings: 1 }],
+  ['a membership that cannot be read', { failing: 'membership', warnings: 1 }],
   [
     'a reviewer whose team cannot be read',
     {
       failing: 'team',
+      warnings: 1,
       pullRequests: [pullRequest({ reviews: [review(MAINTAINER, 'a', OVERDUE, CHANGES)] })],
     },
   ],
@@ -643,14 +524,14 @@ for (const [name, options] of REMOVED) {
   });
 }
 
-for (const [name, options] of KEPT) {
+for (const [name, { warnings = 0, ...options }] of KEPT) {
   test(`keeps: ${name}`, async () => {
     const github = fakeGithub(options);
     const core = await run(github);
 
     assert.deepEqual(github.calls, { ...github.calls, unassigned: [], comments: [], closed: [] });
     assert.equal(core.outputs.unassignments, '');
-    assert.equal(core.warnings.length, options.failing ? 1 : 0);
+    assert.equal(core.warnings.length, warnings);
     assert.deepEqual(core.failed, []);
   });
 }
@@ -669,6 +550,19 @@ test('unassigns only the inactive one of two assignees', async () => {
   assert.deepEqual(github.calls.comments, [
     { number: ISSUE, body: BOT_MESSAGE_UNASSIGNED([ASSIGNEE]) },
   ]);
+});
+
+test('unassigns two assignees whose clocks and reminders are weeks apart', async () => {
+  const github = fakeGithub({
+    assigned: { [ASSIGNEE]: LONG_AGO, another: OVERDUE },
+    issueComments: [
+      reminderComment(OVERDUE + 5),
+      reminderComment(REMINDED, { assignee: 'another' }),
+    ],
+  });
+  await run(github);
+
+  assert.deepEqual(github.calls.unassigned, [ASSIGNEE, 'another']);
 });
 
 test("a removal closes only the assignee's open linked pull requests", async () => {

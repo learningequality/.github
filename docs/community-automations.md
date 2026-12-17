@@ -164,7 +164,9 @@ The days are counted from:
 | A draft | their last commit, or when it was opened, reopened or turned into a draft, if later |
 | None open | the assignment, or when their last linked pull request closed, if later |
 
-They are never counted from before the assignment. With several open pull requests, one that is waiting on us is enough to keep the assignment; otherwise the latest date counts.
+The days are never counted from before the assignment. With several open pull requests, one that is waiting on us is enough to keep the assignment; otherwise the latest date counts.
+
+Nobody is unassigned without an `inactivity-reminder` comment sent since the date their days are counted from, or before the date in that comment. Without one, they wait for the next reminder and the run logs a warning. So a repository that has not merged the template sync with the Thursday schedule unassigns nobody.
 
 **Feedback** is a maintainer's review, unless it is an approval with no inline comments, or an `rtibblesbot` review that leaves any finding open, in a thread or in its summary, except `praise`. A reply in an existing thread is not feedback. A later commit answers it, unless a maintainer or a bot made that commit. So does an approval by a maintainer with no inline comments. A later `rtibblesbot` review that leaves nothing open answers the bot's own feedback, not a maintainer's.
 
@@ -174,6 +176,18 @@ In `scripts/constants.js` set:
 - `INACTIVITY_DAYS`: How long an assignee can go without progress
 - `BOT_MESSAGE_UNASSIGNED`: Comment on the issue
 - `BOT_MESSAGE_PULL_REQUEST_INACTIVE_CLOSED`: Comment on each pull request it closes
+
+# `inactivity-reminder`
+
+Every Thursday, reminds each assignee whom `unassign-inactive-issues` would unassign the next Monday unless they act. By then they have gone at least 10 days without progress, and each gets one reminder, 4 days before the removal. The same assignees are exempt or skipped.
+
+The comment goes on the issue and gives the date. It depends on what the assignee has to act on: unanswered feedback, a stalled draft, or no open pull request. It carries an `INACTIVITY_REMINDER` marker with their login, so running the workflow again posts no second one. If the earlier comments can't be read, it posts nothing and logs a warning.
+
+A run by hand gives at least 3 days' notice: from Friday to Sunday, it gives the date of the Monday a week later.
+
+In `scripts/constants.js` set:
+- `BOT_MESSAGE_INACTIVITY_REMINDER`: Reminder text
+- `INACTIVITY_REMINDERS`: The part of it that depends on what they have to act on
 
 # `pull-request-template`
 

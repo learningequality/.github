@@ -1,8 +1,11 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const yaml = require('js-yaml');
 
 const { buildReusableWorkflows, parseRegistry } = require('./generate-automation');
+const { SWEEP_TIME } = require('./constants');
 
 const WORKFLOWS = 'learningequality/.github/.github/workflows';
 const GROUP_FILE = 'automation-group-pull-request-target.yml';
@@ -103,4 +106,26 @@ automations:
     LE_BOT_APP_ID: 'required',
     LE_BOT_PRIVATE_KEY: 'required',
   });
+});
+
+test('the sweep time in the constants matches its cron in the registry', () => {
+  const registry = yaml.load(
+    fs.readFileSync(path.join(__dirname, '..', 'automation-registry.yml'), 'utf8'),
+  );
+  const { on } = registry.automations.find(({ name }) => name === 'unassign-inactive-issues');
+  const { weekday, hour, minute } = SWEEP_TIME;
+
+  assert.equal(on.schedule.cron, `${minute} ${hour} * * ${weekday}`);
+});
+
+test('each scheduled automation in the registry runs only on its own cron', () => {
+  const registry = yaml.load(
+    fs.readFileSync(path.join(__dirname, '..', 'automation-registry.yml'), 'utf8'),
+  );
+  const scheduled = registry.automations.filter(({ enabled, on }) => enabled && on.schedule);
+
+  assert.ok(scheduled.length > 1);
+  for (const { name, on, if: condition } of scheduled) {
+    assert.ok(condition.includes(`github.event.schedule == '${on.schedule.cron}'`), name);
+  }
 });

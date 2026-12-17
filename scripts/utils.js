@@ -167,6 +167,7 @@ function escapeIssueTitleForSlackMessage(issueTitle) {
 /**
  * Checks if a bot sent a message with a given text on an issue
  * in the past specified milliseconds.
+ * A failed lookup gives false, unless strict is set: then the result is null.
  */
 async function hasRecentBotComment(
   issueNumber,
@@ -174,6 +175,7 @@ async function hasRecentBotComment(
   commentText,
   msAgo,
   { github, context, core },
+  { strict = false } = {},
 ) {
   const oneHourAgo = new Date(Date.now() - msAgo);
   const owner = context.repo.owner;
@@ -193,6 +195,7 @@ async function hasRecentBotComment(
     );
   } catch (error) {
     core.warning(`Failed to fetch comments on issue #${issueNumber}: ${error.message}`);
+    return strict ? null : false;
   }
 }
 

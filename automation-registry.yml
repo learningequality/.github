@@ -5,7 +5,8 @@
 #   leaf                   - the reusable workflow file (in .github/workflows/) it dispatches to
 #   on                     - events/types (or schedule/workflow_dispatch) it should be triggered by;
 #                            unioned across all enabled automations to build automation-template.yml's `on:` block
-#   if                     - the dispatch condition used as the automation's job `if:`
+#   if                     - the dispatch condition used as the automation's job `if:`. A scheduled automation
+#                            must check github.event.schedule, because every cron starts every scheduled automation
 #   secrets                - secrets to declare on automation.yml and forward to the leaf;
 #                            required/optional: whether the leaf workflow requires the secret to be set
 #   permissions            - job-level permissions map; defaults to { contents: read } when absent;
@@ -172,6 +173,17 @@ automations:
         types: [created]
     if: "github.event_name == 'pull_request_review_comment'"
     secrets: {}
+  - name: inactivity-reminder
+    enabled: true
+    leaf: inactivity-reminder.yml
+    on:
+      schedule:
+        cron: "1 0 * * 4"
+      workflow_dispatch: {}
+    if: "(github.event_name == 'schedule' && github.event.schedule == '1 0 * * 4') || github.event_name == 'workflow_dispatch'"
+    secrets:
+      LE_BOT_APP_ID: required
+      LE_BOT_PRIVATE_KEY: required
   - name: unassign-inactive-issues
     enabled: true
     leaf: unassign-inactive-issues.yaml
@@ -179,7 +191,7 @@ automations:
       schedule:
         cron: "1 0 * * 1"
       workflow_dispatch: {}
-    if: "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'"
+    if: "(github.event_name == 'schedule' && github.event.schedule == '1 0 * * 1') || github.event_name == 'workflow_dispatch'"
     secrets:
       LE_BOT_APP_ID: required
       LE_BOT_PRIVATE_KEY: required
