@@ -3,9 +3,19 @@ const {
   BOT_MESSAGE_LINK_ISSUE,
   BOT_MESSAGE_LINKED_ISSUE,
   BOT_MESSAGE_LINK_WHICH_ISSUE,
+  ACCOUNT_RECENT_DAYS,
+  ACCOUNT_CLOSED_DAYS,
+  ACCOUNT_SIGNALS_MARKER,
+  BOT_MESSAGE_ACCOUNT_SPAM_FLAGGED,
+  BOT_MESSAGE_ACCOUNT_AGE,
+  BOT_MESSAGE_ACCOUNT_RECENT,
+  BOT_MESSAGE_ACCOUNT_UNMERGED,
+  BOT_MESSAGE_ACCOUNT_ORG_CLOSED,
 } = require('./constants');
 const { sendBotMessage, getLinkedIssues, escapeIssueTitleForSlackMessage } = require('./utils');
 const { linkReferences, linkStatus, planLink, applyLink } = require('./pull-request-link');
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 function slackLine(context, text) {
   const { repo } = context.repo;
@@ -20,10 +30,87 @@ function linkNote(link, { named, ambiguous }) {
   return BOT_MESSAGE_LINK_ISSUE;
 }
 
+function daysAgo(days) {
+  return new Date(Date.now() - days * DAY_MS).toISOString().replace(/\.\d{3}Z$/, 'Z');
+}
+
+async function accountSignals(login, owner, { github, core }) {
+  const [user] = await Promise.allSettled([github.rest.users.getByUsername({ username: login })]);
+  // GitHub answers 404 for an account it flags as spam, and search refuses its login with 422.
+  if (user.status === 'rejected' && user.reason.status === 404) {
+    return { fields: ['hidden'], lines: [BOT_MESSAGE_ACCOUNT_SPAM_FLAGGED] };
+  }
+
+  const pulls = `type:pr author:${login}`;
+  const window = `${pulls} created:>=${daysAgo(ACCOUNT_CLOSED_DAYS)}`;
+  const search = async (q, per_page = 1) =>
+    (await github.rest.search.issuesAndPullRequests({ q, per_page })).data;
+  const [recent, windowOpened, closed, unmerged, orgClosed] = await Promise.allSettled([
+    search(`${pulls} created:>=${daysAgo(ACCOUNT_RECENT_DAYS)}`, 100),
+    search(window),
+    search(`${window} is:closed`),
+    search(`${window} is:closed is:unmerged`),
+    search(`org:${owner} ${pulls} is:closed is:unmerged`),
+  ]);
+
+  const failures = [];
+  const settled = result => {
+    if (result.status === 'fulfilled') return result.value;
+    failures.push(result.reason);
+    return null;
+  };
+  const fields = [];
+  const lines = [];
+
+  const account = settled(user)?.data;
+  if (account) {
+    const age = Math.floor((Date.now() - Date.parse(account.created_at)) / DAY_MS);
+    fields.push(`age=${age}`);
+    lines.push(BOT_MESSAGE_ACCOUNT_AGE(age));
+  }
+
+  const opened = settled(recent);
+  if (opened) {
+    const repos = new Set(opened.items.map(item => item.repository_url)).size;
+    const partial = opened.total_count > opened.items.length;
+    fields.push(`recent=${opened.total_count}`, `repos=${repos}${partial ? '+' : ''}`);
+    lines.push(BOT_MESSAGE_ACCOUNT_RECENT(opened.total_count, repos, partial));
+  }
+
+  const [openedCount, closedCount, unmergedCount] = [windowOpened, closed, unmerged].map(
+    result => settled(result)?.total_count,
+  );
+  if ([openedCount, closedCount, unmergedCount].every(count => count !== undefined)) {
+    fields.push(`opened=${openedCount}`, `closed=${closedCount}`, `unmerged=${unmergedCount}`);
+    lines.push(BOT_MESSAGE_ACCOUNT_UNMERGED(openedCount, closedCount, unmergedCount));
+  }
+
+  const orgClosedCount = settled(orgClosed)?.total_count;
+  if (orgClosedCount !== undefined) {
+    fields.push(`org_unmerged=${orgClosedCount}`);
+    lines.push(BOT_MESSAGE_ACCOUNT_ORG_CLOSED(orgClosedCount));
+  }
+
+  if (failures.length) {
+    fields.push('unread');
+    failures.forEach(error =>
+      core.warning(`Failed to read the account of ${login}: ${error.message}`),
+    );
+  }
+  return { fields, lines };
+}
+
 async function sendReply({ github, context, core }, note) {
   const { number, user } = context.payload.pull_request;
-  const reply = BOT_MESSAGE_PULL_REQUEST(user.login);
-  const body = note ? `${reply}\n\n${note}` : reply;
+  const signals = await accountSignals(user.login, context.repo.owner, { github, core });
+  const body = [
+    BOT_MESSAGE_PULL_REQUEST(user.login),
+    note,
+    signals.lines.map(line => `- ${line}`).join('\n'),
+    ACCOUNT_SIGNALS_MARKER(signals.fields),
+  ]
+    .filter(Boolean)
+    .join('\n\n');
   const botMessageUrl = await sendBotMessage(number, body, { github, context, core });
   core.setOutput(
     'slack_notification',
