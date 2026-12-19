@@ -55,7 +55,9 @@ Manages GitHub issue comments. Sends Slack notifications and GitHub bot replies.
 | **Other** | Unassigned `help-wanted` + good first issue, one assigned issue without a PR in review | `/assign` command | No | Yes | Yes | Dynamic no-PR message naming that issue |
 | **Other** | Unassigned `help-wanted` + good first issue, assigned issue, PR or unassignment lookup fails | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ASSIGN_CHECK_FAILED` |
 
-`*` There is an additional optimization that prevents more than one bot message per hour to not overwhelm issue comment section
+`*` At most one such reply per commenter per hour
+
+Every reply greets the commenter by `@` mention.
 
 **`/assign` command** applies to all external contributors (close contributors, issue creators). Detected when the comment contains `/assign` as a standalone word (`/assign me` matches, `/assignee` does not). `/assign` Slack activity goes to `#support-dev-notifications` only, except when a contributor's GitHub activity is still not visible on a second attempt: that also goes to `#support-dev`.
 

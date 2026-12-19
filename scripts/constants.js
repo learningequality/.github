@@ -115,9 +115,13 @@ const ISSUE_VALIDATION_NO_VERDICT_FOLLOW_UP = 'check the agent run';
 // const GSOC_NOTE = '';
 const GSOC_NOTE = `\n\n**Are you preparing for Google Summer of Code? See our [GSoC guidelines.](https://learningequality.org/contributing-to-our-open-code-base/#google-summer-of-code)**`;
 
-const BOT_MESSAGE_ISSUE_NOT_OPEN = `Hi! 👋 \n\n Thanks so much for your interest! **This issue is not open for contribution. Visit [Contributing guidelines](https://learningequality.org/contributing-to-our-open-code-base) to learn about the contributing process and how to find suitable issues. If there are no unassigned 'help wanted' issues available, please wait until new ones are added.** \n\n We really appreciate your willingness to help. 😊${GSOC_NOTE}`;
+const GREETING = author => `Hi @${author}! 👋\n\n`;
 
-const BOT_MESSAGE_ALREADY_ASSIGNED = `Hi! 👋 \n\n Thanks so much for your interest! **This issue is already assigned. Visit [Contributing guidelines](https://learningequality.org/contributing-to-our-open-code-base) to learn about the contributing process and how to find suitable issues. If there are no unassigned 'help wanted' issues available, please wait until new ones are added.** \n\n We really appreciate your willingness to help. 😊${GSOC_NOTE}`;
+const BOT_MESSAGE_ISSUE_NOT_OPEN = author =>
+  `${GREETING(author)}Thanks so much for your interest! **This issue is not open for contribution. Visit [Contributing guidelines](https://learningequality.org/contributing-to-our-open-code-base) to learn about the contributing process and how to find suitable issues. If there are no unassigned 'help wanted' issues available, please wait until new ones are added.**\n\nWe really appreciate your willingness to help. 😊${GSOC_NOTE}`;
+
+const BOT_MESSAGE_ALREADY_ASSIGNED = author =>
+  `${GREETING(author)}Thanks so much for your interest! **This issue is already assigned. Visit [Contributing guidelines](https://learningequality.org/contributing-to-our-open-code-base) to learn about the contributing process and how to find suitable issues. If there are no unassigned 'help wanted' issues available, please wait until new ones are added.**\n\nWe really appreciate your willingness to help. 😊${GSOC_NOTE}`;
 
 const GOOD_FIRST_ISSUES_URL =
   'https://github.com/issues?q=is%3Aopen+is%3Aissue+org%3Alearningequality' +
@@ -152,8 +156,8 @@ const BOT_MESSAGE_HELP_WANTED_GUIDANCE =
   `[Good first issues](${GOOD_FIRST_ISSUES_URL}) are open to self-assignment for everyone\n` +
   ASSIGN_RULES_AND_GUIDELINES;
 
-const BOT_MESSAGE_ASSIGN_SUCCESS =
-  `Hi! 👋\n\n` +
+const BOT_MESSAGE_ASSIGN_SUCCESS = author =>
+  GREETING(author) +
   `You've been assigned to this issue. Here's what to do next:\n\n` +
   `- **Read the issue description** carefully and make sure ` +
   `you understand the requirements\n` +
@@ -162,8 +166,8 @@ const BOT_MESSAGE_ASSIGN_SUCCESS =
   `so others can pick it up\n\n` +
   `Good luck! 😊${GSOC_NOTE}`;
 
-const BOT_MESSAGE_ASSIGN_CHECK_FAILED =
-  `Hi! 👋\n\n` +
+const BOT_MESSAGE_ASSIGN_CHECK_FAILED = author =>
+  GREETING(author) +
   `We couldn't check your current assignments and pull requests, ` +
   `so **we haven't assigned you to this issue.** ` +
   `Please comment \`/assign\` again in a few minutes. 😊${GSOC_NOTE}`;
@@ -177,19 +181,19 @@ const ASSIGN_HISTORY_UNKNOWN_MARKER = author => `<!-- ASSIGN_HISTORY_UNKNOWN: ${
 
 const BOT_MESSAGE_ASSIGN_HISTORY_UNKNOWN = author =>
   `${ASSIGN_HISTORY_UNKNOWN_MARKER(author)}\n\n` +
-  `Hi! 👋\n\n` +
+  GREETING(author) +
   `We couldn't see your GitHub activity, so **we haven't assigned you to this issue.** ` +
   `This can happen when your profile is private. ` +
   `[Check your profile visibility](${PROFILE_VISIBILITY_URL}), make your profile public, ` +
   `then comment \`/assign\` again. 😊${GSOC_NOTE}`;
 
-const BOT_MESSAGE_ASSIGN_HISTORY_STILL_UNKNOWN =
-  `Hi! 👋\n\n` +
+const BOT_MESSAGE_ASSIGN_HISTORY_STILL_UNKNOWN = author =>
+  GREETING(author) +
   `We still couldn't see your GitHub activity, so **we haven't assigned you to this issue.** ` +
   `We've let our team know, and a maintainer will have a look. 😊${GSOC_NOTE}`;
 
-const BOT_MESSAGE_ASSIGN_BLOCKED = (issueUrl, daysRemaining) =>
-  `Hi! 👋\n\n` +
+const BOT_MESSAGE_ASSIGN_BLOCKED = (author, issueUrl, daysRemaining) =>
+  GREETING(author) +
   `You were unassigned from ${issueUrl} for inactivity, so **you can't self-assign issues for ` +
   `${daysRemaining} more day${daysRemaining !== 1 ? 's' : ''}.** ` +
   `Once that ends, you can self-assign again.\n\n` +
@@ -201,23 +205,23 @@ const MERGE_THRESHOLD =
   `Self-assignment on this issue needs **${MIN_MERGED_PULL_REQUESTS} merged pull requests** ` +
   `in Learning Equality repositories`;
 
-const BOT_MESSAGE_ASSIGN_BELOW_MERGE_THRESHOLD = count =>
-  `Hi! 👋\n\n` +
+const BOT_MESSAGE_ASSIGN_BELOW_MERGE_THRESHOLD = (author, count) =>
+  GREETING(author) +
   `${MERGE_THRESHOLD}, and we can see **${count}** of yours. ` +
   `**Comment to say you'd like to work on it**, and a maintainer will follow up.\n\n` +
   `To build up merged pull requests, look for [good first issues](${GOOD_FIRST_ISSUES_URL}), ` +
   `which anyone can self-assign. 😊${GSOC_NOTE}`;
 
 // count is null when the merged pull request count could not be read.
-const BOT_MESSAGE_KEYWORD_HELP_WANTED = count =>
-  `Hi! 👋\n\n` +
+const BOT_MESSAGE_KEYWORD_HELP_WANTED = (author, count) =>
+  GREETING(author) +
   `Thanks for your interest! **A maintainer will follow up on your request.**\n\n` +
   (count === null ? '' : `${MERGE_THRESHOLD}, and we can see **${count}** of yours. `) +
   `Meanwhile, [good first issues](${GOOD_FIRST_ISSUES_URL}) are open to ` +
   `self-assignment for everyone. 😊${GSOC_NOTE}`;
 
-const BOT_MESSAGE_KEYWORD_GOOD_FIRST_ISSUE =
-  `Hi! 👋\n\n` +
+const BOT_MESSAGE_KEYWORD_GOOD_FIRST_ISSUE = author =>
+  GREETING(author) +
   `Thanks for your interest! This issue supports ` +
   `**self-assignment**. **Comment \`/assign\` to assign ` +
   `yourself.**\n\n` +
@@ -391,6 +395,7 @@ module.exports = {
   ASSIGN_COOLDOWN_DAYS,
   MIN_MERGED_PULL_REQUESTS,
   ASSIGN_GUIDANCE_MARKER,
+  GREETING,
   BOT_MESSAGE_ISSUE_NOT_OPEN,
   BOT_MESSAGE_ALREADY_ASSIGNED,
   BOT_MESSAGE_GOOD_FIRST_ISSUE_GUIDANCE,

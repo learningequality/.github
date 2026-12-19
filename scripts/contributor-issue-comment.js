@@ -9,6 +9,7 @@ const {
   ASSIGN_COOLDOWN_DAYS,
   MIN_MERGED_PULL_REQUESTS,
   GSOC_NOTE,
+  GREETING,
   BOT_MESSAGE_ISSUE_NOT_OPEN,
   BOT_MESSAGE_ALREADY_ASSIGNED,
   BOT_MESSAGE_ASSIGN_SUCCESS,
@@ -69,17 +70,17 @@ function cooldownDaysRemaining(unassignment) {
  * The sweep is the only automation that unassigns, so the bot's removals are the sweep's.
  * Expects the unassignments newest first.
  */
-function selfAssignBlockReply(recentUnassignments) {
+function selfAssignBlockReply(author, recentUnassignments) {
   const removal = recentUnassignments.find(u => u.unassignedBy === LE_BOT_USERNAME);
   return removal
-    ? BOT_MESSAGE_ASSIGN_BLOCKED(removal.issueUrl, cooldownDaysRemaining(removal))
+    ? BOT_MESSAGE_ASSIGN_BLOCKED(author, removal.issueUrl, cooldownDaysRemaining(removal))
     : null;
 }
 
 // pendingIssue is the one assigned issue that has no pull request in review yet.
-function formatNoPullRequestMessage(pendingIssue) {
+function formatNoPullRequestMessage(author, pendingIssue) {
   return (
-    `Hi! 👋\n\n` +
+    GREETING(author) +
     `You can't be assigned to this issue right now because ` +
     `**${pendingIssue.html_url} doesn't have a pull request in review yet.** ` +
     `You can take a second issue once it has a pull request in review.\n\n` +
@@ -92,9 +93,9 @@ function formatNoPullRequestMessage(pendingIssue) {
   );
 }
 
-function formatAssignAtLimitMessage(assignedIssues, recentUnassignments) {
+function formatAssignAtLimitMessage(author, assignedIssues, recentUnassignments) {
   let message =
-    `Hi! 👋\n\n` +
+    GREETING(author) +
     `You can't be assigned to this issue right now because ` +
     `you've reached the **${MAX_ASSIGNED_ISSUES}-issue limit**.`;
 
@@ -181,7 +182,7 @@ async function handleAssignCommand({
     core.setOutput('support_dev_notifications_message', slackRequest);
     await sendAssignReplyAndNotify(
       issueNumber,
-      BOT_MESSAGE_ISSUE_NOT_OPEN,
+      BOT_MESSAGE_ISSUE_NOT_OPEN(commentAuthor),
       '/assign rejected - not open',
       ctx,
     );
@@ -201,7 +202,7 @@ async function handleAssignCommand({
   if (issueAssignees.length > 0) {
     await sendAssignReplyAndNotify(
       issueNumber,
-      BOT_MESSAGE_ALREADY_ASSIGNED,
+      BOT_MESSAGE_ALREADY_ASSIGNED(commentAuthor),
       '/assign rejected - already assigned',
       ctx,
     );
@@ -221,7 +222,7 @@ async function handleAssignCommand({
   if (historyStatus === 'failed') {
     await sendAssignReplyAndNotify(
       issueNumber,
-      BOT_MESSAGE_ASSIGN_CHECK_FAILED,
+      BOT_MESSAGE_ASSIGN_CHECK_FAILED(commentAuthor),
       '/assign rejected - unassignment history check failed',
       ctx,
     );
@@ -247,14 +248,14 @@ async function handleAssignCommand({
     await sendAssignReplyAndNotify(
       issueNumber,
       isRepeat
-        ? BOT_MESSAGE_ASSIGN_HISTORY_STILL_UNKNOWN
+        ? BOT_MESSAGE_ASSIGN_HISTORY_STILL_UNKNOWN(commentAuthor)
         : BOT_MESSAGE_ASSIGN_HISTORY_UNKNOWN(commentAuthor),
       '/assign rejected - history not visible',
       ctx,
     );
     return;
   }
-  const blockReply = selfAssignBlockReply(recentUnassignments);
+  const blockReply = selfAssignBlockReply(commentAuthor, recentUnassignments);
   if (blockReply) {
     await sendAssignReplyAndNotify(
       issueNumber,
@@ -272,7 +273,7 @@ async function handleAssignCommand({
     if (merged.status !== 'counted') {
       await sendAssignReplyAndNotify(
         issueNumber,
-        BOT_MESSAGE_ASSIGN_CHECK_FAILED,
+        BOT_MESSAGE_ASSIGN_CHECK_FAILED(commentAuthor),
         '/assign rejected - merge count check failed',
         ctx,
       );
@@ -281,7 +282,7 @@ async function handleAssignCommand({
     if (merged.count < MIN_MERGED_PULL_REQUESTS) {
       await sendAssignReplyAndNotify(
         issueNumber,
-        BOT_MESSAGE_ASSIGN_BELOW_MERGE_THRESHOLD(merged.count),
+        BOT_MESSAGE_ASSIGN_BELOW_MERGE_THRESHOLD(commentAuthor, merged.count),
         '/assign rejected - below merge threshold',
         ctx,
       );
@@ -306,7 +307,7 @@ async function handleAssignCommand({
   if (!assignedIssues) {
     await sendAssignReplyAndNotify(
       issueNumber,
-      BOT_MESSAGE_ASSIGN_CHECK_FAILED,
+      BOT_MESSAGE_ASSIGN_CHECK_FAILED(commentAuthor),
       '/assign rejected - assignment check failed',
       ctx,
     );
@@ -324,7 +325,11 @@ async function handleAssignCommand({
   const totalSlots = assignedIssues.length + filteredUnassignments.length;
 
   if (totalSlots >= MAX_ASSIGNED_ISSUES) {
-    const message = formatAssignAtLimitMessage(assignedIssues, filteredUnassignments);
+    const message = formatAssignAtLimitMessage(
+      commentAuthor,
+      assignedIssues,
+      filteredUnassignments,
+    );
     await sendAssignReplyAndNotify(issueNumber, message, '/assign rejected - at limit', ctx);
     return;
   }
@@ -340,14 +345,14 @@ async function handleAssignCommand({
     if (hasPullRequest === null) {
       await sendAssignReplyAndNotify(
         issueNumber,
-        BOT_MESSAGE_ASSIGN_CHECK_FAILED,
+        BOT_MESSAGE_ASSIGN_CHECK_FAILED(commentAuthor),
         '/assign rejected - pull request check failed',
         ctx,
       );
       return;
     }
     if (!hasPullRequest) {
-      const message = formatNoPullRequestMessage(pendingIssue);
+      const message = formatNoPullRequestMessage(commentAuthor, pendingIssue);
       await sendAssignReplyAndNotify(
         issueNumber,
         message,
@@ -368,7 +373,7 @@ async function handleAssignCommand({
 
   await sendAssignReplyAndNotify(
     issueNumber,
-    BOT_MESSAGE_ASSIGN_SUCCESS,
+    BOT_MESSAGE_ASSIGN_SUCCESS(commentAuthor),
     `/assign approved - assigned _${commentAuthor}_`,
     ctx,
   );
@@ -394,11 +399,11 @@ async function shouldSendBotReply(
   }
 
   if (isHelpWanted && isIssueAssignedToSomeoneElse && isAssignmentRequest) {
-    return [true, BOT_MESSAGE_ALREADY_ASSIGNED];
+    return [true, BOT_MESSAGE_ALREADY_ASSIGNED(commentAuthor)];
   }
 
   if (!isHelpWanted && isAssignmentRequest) {
-    return [true, BOT_MESSAGE_ISSUE_NOT_OPEN];
+    return [true, BOT_MESSAGE_ISSUE_NOT_OPEN(commentAuthor)];
   }
 
   // Keyword while blocked → say so instead of guiding to /assign. If the history can't be
@@ -412,7 +417,7 @@ async function shouldSendBotReply(
       github,
       core,
     );
-    const blockReply = selfAssignBlockReply(unassignments);
+    const blockReply = selfAssignBlockReply(commentAuthor, unassignments);
     if (blockReply) {
       return [true, blockReply];
     }
@@ -420,7 +425,7 @@ async function shouldSendBotReply(
 
   // Keyword on unassigned GFI → guide to /assign
   if (isHelpWanted && isGoodFirstIssue && isUnassigned && isAssignmentRequest) {
-    return [true, BOT_MESSAGE_KEYWORD_GOOD_FIRST_ISSUE];
+    return [true, BOT_MESSAGE_KEYWORD_GOOD_FIRST_ISSUE(commentAuthor)];
   }
 
   // Keyword on unassigned help wanted → reply by merged pull request count
@@ -434,12 +439,12 @@ async function shouldSendBotReply(
 async function helpWantedKeywordReply(commentAuthor, owner, { github, core }) {
   const merged = await getMergedPullRequestCount(commentAuthor, owner, { github, core });
   if (merged.status !== 'counted') {
-    return BOT_MESSAGE_KEYWORD_HELP_WANTED(null);
+    return BOT_MESSAGE_KEYWORD_HELP_WANTED(commentAuthor, null);
   }
   if (merged.count >= MIN_MERGED_PULL_REQUESTS) {
-    return BOT_MESSAGE_KEYWORD_GOOD_FIRST_ISSUE;
+    return BOT_MESSAGE_KEYWORD_GOOD_FIRST_ISSUE(commentAuthor);
   }
-  return BOT_MESSAGE_KEYWORD_HELP_WANTED(merged.count);
+  return BOT_MESSAGE_KEYWORD_HELP_WANTED(commentAuthor, merged.count);
 }
 
 function shouldContactSupport(
