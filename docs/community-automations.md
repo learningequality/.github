@@ -82,6 +82,8 @@ Before assigning someone, the bot checks whether they were removed for inactivit
 
 **`/assign` progress gate:** A contributor holding one issue gets a second only when one of their own open pull requests that is in review links that issue as closing (closing keyword or Development sidebar). A contributor waiting on review feedback can take another issue meanwhile. A draft does not count, nor does a bare mention or a closed pull request. The decline names the issue waiting for a pull request and says that dropping it starts the cooldown. If the assigned issue or pull request lookup fails, the bot declines and asks the contributor to try again. Assignment by a maintainer is not gated.
 
+**`/assign` re-check:** Just before assigning, the bot reads the issue's assignees again, because the event's copy is from when the comment was made. If someone else now holds the issue, for example from a concurrent `/assign`, it replies `BOT_MESSAGE_ALREADY_ASSIGNED`. If the read fails, it replies `BOT_MESSAGE_ASSIGN_CHECK_FAILED`.
+
 In `scripts/constants.js` set:
 - `BOT_MESSAGE_ISSUE_NOT_OPEN`: _Issue not open for contribution_ message text
 - `BOT_MESSAGE_ALREADY_ASSIGNED`: _Issue already assigned_ message text

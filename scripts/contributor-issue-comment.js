@@ -29,6 +29,7 @@ const {
   escapeIssueTitleForSlackMessage,
   hasRecentBotComment,
   getLabels,
+  getAssignees,
   getIssues,
   getPullRequests,
   getLinkedIssues,
@@ -363,7 +364,27 @@ async function handleAssignCommand({
     }
   }
 
-  // Assign the contributor
+  // The event payload's assignees date from the comment, not from now
+  const assigneesNow = await getAssignees(owner, repo, issueNumber, github, core);
+  if (!assigneesNow) {
+    await sendAssignReplyAndNotify(
+      issueNumber,
+      BOT_MESSAGE_ASSIGN_CHECK_FAILED(commentAuthor),
+      '/assign rejected - assignee check failed',
+      ctx,
+    );
+    return;
+  }
+  if (assigneesNow.some(login => login !== commentAuthor)) {
+    await sendAssignReplyAndNotify(
+      issueNumber,
+      BOT_MESSAGE_ALREADY_ASSIGNED(commentAuthor),
+      '/assign rejected - already assigned',
+      ctx,
+    );
+    return;
+  }
+
   await github.rest.issues.addAssignees({
     owner,
     repo,
