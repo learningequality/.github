@@ -78,6 +78,8 @@ function fakeCore() {
  * failIssues / failPullRequests / failLinks: make those lookups raise.
  * labels: the labels on the issue being commented on.
  * merged: the author's merged pull request count, or 'private' for a 422, or 'error' for a 500.
+ * assigneesNow: the issue's assignees when read at assignment time, unlike the event payload's.
+ * failAssignees: make reading them raise.
  */
 function fakeGithub({
   labels = BOTH_LABELS,
@@ -89,6 +91,8 @@ function fakeGithub({
   failIssues = false,
   failPullRequests = false,
   failLinks = false,
+  assigneesNow = [],
+  failAssignees = false,
 } = {}) {
   const calls = {
     comments: [],
@@ -126,6 +130,12 @@ function fakeGithub({
     rest: {
       issues: {
         listLabelsOnIssue: async () => labels.map(name => ({ name })),
+        get: async () => {
+          if (failAssignees) {
+            throw new Error('REST unavailable');
+          }
+          return { data: { assignees: assigneesNow.map(login => ({ login })) } };
+        },
         listComments: async () => ({
           data: calls.comments.map(({ body }) => ({ body, user: { login: LE_BOT_USERNAME } })),
         }),
@@ -220,7 +230,7 @@ test('a contributor with no assigned issue is assigned', async () => {
   await assign(github);
 
   assert.deepEqual(github.calls.assigned, [AUTHOR]);
-  assert.equal(github.calls.comments[0].body, BOT_MESSAGE_ASSIGN_SUCCESS);
+  assert.equal(github.calls.comments[0].body, BOT_MESSAGE_ASSIGN_SUCCESS(AUTHOR));
 });
 
 test('a contributor whose one issue has a pull request in review is assigned', async () => {
@@ -357,7 +367,7 @@ test('a failed pull request lookup declines and asks to try again', async () => 
   const core = await assign(github);
 
   assert.deepEqual(github.calls.assigned, []);
-  assert.equal(github.calls.comments[0].body, BOT_MESSAGE_ASSIGN_CHECK_FAILED);
+  assert.equal(github.calls.comments[0].body, BOT_MESSAGE_ASSIGN_CHECK_FAILED(AUTHOR));
   assert.match(core.outputs.support_dev_notifications_bot, /pull request check failed/);
   assert.ok(core.warnings.length > 0);
 });
@@ -371,7 +381,7 @@ test('a failed linked issue lookup declines and asks to try again', async () => 
   await assign(github);
 
   assert.deepEqual(github.calls.assigned, []);
-  assert.equal(github.calls.comments[0].body, BOT_MESSAGE_ASSIGN_CHECK_FAILED);
+  assert.equal(github.calls.comments[0].body, BOT_MESSAGE_ASSIGN_CHECK_FAILED(AUTHOR));
 });
 
 test('a failed assigned issue lookup declines and asks to try again', async () => {
@@ -379,8 +389,65 @@ test('a failed assigned issue lookup declines and asks to try again', async () =
   const core = await assign(github);
 
   assert.deepEqual(github.calls.assigned, []);
-  assert.equal(github.calls.comments[0].body, BOT_MESSAGE_ASSIGN_CHECK_FAILED);
+  assert.equal(github.calls.comments[0].body, BOT_MESSAGE_ASSIGN_CHECK_FAILED(AUTHOR));
   assert.match(core.outputs.support_dev_notifications_bot, /assignment check failed/);
+});
+
+test('someone assigned while the checks ran keeps the issue', async () => {
+  const github = fakeGithub({ assigneesNow: ['someone-else'] });
+  const core = await assign(github);
+
+  assert.deepEqual(github.calls.assigned, []);
+  assert.equal(github.calls.comments[0].body, BOT_MESSAGE_ALREADY_ASSIGNED(AUTHOR));
+  assert.match(core.outputs.support_dev_notifications_bot, /already assigned/);
+});
+
+test('a failed assignee lookup declines and asks to try again', async () => {
+  const github = fakeGithub({ failAssignees: true });
+  const core = await assign(github);
+
+  assert.deepEqual(github.calls.assigned, []);
+  assert.equal(github.calls.comments[0].body, BOT_MESSAGE_ASSIGN_CHECK_FAILED(AUTHOR));
+  assert.match(core.outputs.support_dev_notifications_bot, /assignee check failed/);
+});
+
+for (const [name, options, body] of [
+  [
+    'at the limit',
+    {
+      assigned: [
+        { number: 7, repo: REPO },
+        { number: 8, repo: REPO },
+      ],
+    },
+  ],
+  ['without a pull request in review', { assigned: [{ number: 7, repo: REPO }] }],
+  ['while blocked', { unassigned: [{ number: 9, repo: REPO, by: LE_BOT_USERNAME }] }],
+  ['below the merge threshold', { labels: HELP_WANTED_ONLY }],
+  ['with hidden activity', { history: 'private' }],
+  ['asking below the merge threshold', { labels: HELP_WANTED_ONLY }, 'Can I work on this?'],
+]) {
+  test(`the reply ${name} addresses the commenter`, async () => {
+    const github = fakeGithub(options);
+    await comment(github, body || '/assign');
+
+    assert.ok(github.calls.comments[0].body.includes(`Hi @${AUTHOR}! 👋`));
+  });
+}
+
+test('two people asking within the hour each get a reply', async () => {
+  const github = fakeGithub();
+  await comment(github, 'Can I work on this?');
+  await comment(github, 'Can I work on this?', { author: 'someone-else' });
+  await comment(github, 'Can I work on this?');
+
+  assert.deepEqual(
+    github.calls.comments.map(({ body }) => body),
+    [
+      BOT_MESSAGE_KEYWORD_GOOD_FIRST_ISSUE(AUTHOR),
+      BOT_MESSAGE_KEYWORD_GOOD_FIRST_ISSUE('someone-else'),
+    ],
+  );
 });
 
 // Self-assignment on help wanted issues
@@ -422,7 +489,7 @@ test('an unreadable merge count asks to try again', async () => {
   const core = await assign(github);
 
   assert.deepEqual(github.calls.assigned, []);
-  assert.equal(github.calls.comments[0].body, BOT_MESSAGE_ASSIGN_CHECK_FAILED);
+  assert.equal(github.calls.comments[0].body, BOT_MESSAGE_ASSIGN_CHECK_FAILED(AUTHOR));
   assert.match(core.outputs.support_dev_notifications_bot, /merge count check failed/);
 });
 
@@ -431,7 +498,7 @@ test('a failed merge count lookup asks to try again', async () => {
   const core = await assign(github);
 
   assert.deepEqual(github.calls.assigned, []);
-  assert.equal(github.calls.comments[0].body, BOT_MESSAGE_ASSIGN_CHECK_FAILED);
+  assert.equal(github.calls.comments[0].body, BOT_MESSAGE_ASSIGN_CHECK_FAILED(AUTHOR));
   assert.match(core.outputs.support_dev_notifications_bot, /merge count check failed/);
 });
 
@@ -439,7 +506,7 @@ test('already assigned wins over the merge threshold', async () => {
   const github = fakeGithub({ labels: HELP_WANTED_ONLY, merged: 0 });
   await assign(github, { assignees: ['someone-else'] });
 
-  assert.equal(github.calls.comments[0].body, BOT_MESSAGE_ALREADY_ASSIGNED);
+  assert.equal(github.calls.comments[0].body, BOT_MESSAGE_ALREADY_ASSIGNED(AUTHOR));
   assert.deepEqual(github.calls.mergedQueries, []);
 });
 
@@ -462,7 +529,7 @@ test('an issue with neither label is not open', async () => {
   const github = fakeGithub({ labels: [], merged: MIN_MERGED_PULL_REQUESTS });
   await assign(github);
 
-  assert.equal(github.calls.comments[0].body, BOT_MESSAGE_ISSUE_NOT_OPEN);
+  assert.equal(github.calls.comments[0].body, BOT_MESSAGE_ISSUE_NOT_OPEN(AUTHOR));
   assert.deepEqual(github.calls.mergedQueries, []);
 });
 
@@ -474,7 +541,7 @@ test('asking on a help wanted issue at the threshold points to /assign', async (
   const github = fakeGithub({ labels: HELP_WANTED_ONLY, merged: MIN_MERGED_PULL_REQUESTS });
   const core = await comment(github, ASK);
 
-  assert.equal(github.calls.comments[0].body, BOT_MESSAGE_KEYWORD_GOOD_FIRST_ISSUE);
+  assert.equal(github.calls.comments[0].body, BOT_MESSAGE_KEYWORD_GOOD_FIRST_ISSUE(AUTHOR));
   assert.ok(core.outputs.support_dev_message);
 });
 
@@ -503,7 +570,7 @@ test('asking on a good first issue still points to /assign without a lookup', as
   const github = fakeGithub({ labels: BOTH_LABELS });
   await comment(github, ASK);
 
-  assert.equal(github.calls.comments[0].body, BOT_MESSAGE_KEYWORD_GOOD_FIRST_ISSUE);
+  assert.equal(github.calls.comments[0].body, BOT_MESSAGE_KEYWORD_GOOD_FIRST_ISSUE(AUTHOR));
   assert.deepEqual(github.calls.mergedQueries, []);
 });
 
@@ -634,7 +701,7 @@ for (const history of ['error', 'timeline', 'incomplete']) {
     await assign(github);
 
     assert.deepEqual(github.calls.assigned, []);
-    assert.equal(github.calls.comments[0].body, BOT_MESSAGE_ASSIGN_CHECK_FAILED);
+    assert.equal(github.calls.comments[0].body, BOT_MESSAGE_ASSIGN_CHECK_FAILED(AUTHOR));
   });
 }
 
@@ -699,5 +766,5 @@ test('asking still points to /assign when the history cannot be read', async () 
   const github = fakeGithub({ history: 'error' });
   await comment(github, 'Can I work on this?');
 
-  assert.equal(github.calls.comments[0].body, BOT_MESSAGE_KEYWORD_GOOD_FIRST_ISSUE);
+  assert.equal(github.calls.comments[0].body, BOT_MESSAGE_KEYWORD_GOOD_FIRST_ISSUE(AUTHOR));
 });

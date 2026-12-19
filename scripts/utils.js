@@ -217,6 +217,16 @@ async function getLabels(owner, repo, issueNumber, github, core, { strict = fals
   }
 }
 
+async function getAssignees(owner, repo, issueNumber, github, core) {
+  try {
+    const { data } = await github.rest.issues.get({ owner, repo, issue_number: issueNumber });
+    return data.assignees.map(assignee => assignee.login);
+  } catch (error) {
+    core.warning(`Failed to fetch assignees on issue #${issueNumber}: ${error.message}`);
+    return null;
+  }
+}
+
 /**
  * Checks if an issue has a label with the given name (case-insensitive).
  */
@@ -591,6 +601,7 @@ module.exports = {
   sendBotMessage,
   escapeIssueTitleForSlackMessage,
   hasRecentBotComment,
+  getAssignees,
   getLabels,
   hasLabel,
   addLabel,
