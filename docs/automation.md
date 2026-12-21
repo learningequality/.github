@@ -15,6 +15,9 @@ runs hourly in this repo and labels contributor issues from the org project.
 Nor is the [privileged workflow guard](privileged-workflow-guard.md), which an org ruleset runs on
 every repo's pull requests.
 
+`contribution-opportunities.yml` is another standalone workflow here (see
+[community automations](./community-automations.md#contribution-opportunities)).
+
 ## How it fits together
 
 ```
