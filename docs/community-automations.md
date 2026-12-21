@@ -107,6 +107,28 @@ In `scripts/constants.js` set:
 - `BOT_MESSAGE_GOOD_FIRST_ISSUE_GUIDANCE`: Guidance message text for a `good first issue`
 - `BOT_MESSAGE_HELP_WANTED_GUIDANCE`: Guidance message text for `help wanted` alone
 
+# `release-contributor-issues`
+
+Labels contributor issues one at a time from the Community Contributor Issue Backlog project, while maintainers have room to review what they lead to. It runs hourly in this repo, not through `automation.yml`.
+
+Each run, each repo in `COMMUNITY_REPOS` and each Track (GFI, HW) is drawn with a chance of `RELEASES_PER_DAY` in 24, about once a day at an unpredictable hour, so no timezone sees releases first. A drawn repo and track releases its first Ready item in project order that is open, unassigned and not blocked by an open issue, while fewer than its cap in `IN_FLIGHT_CAPS` of its issues are in flight. Releasing applies `good first issue` for GFI or `help wanted` for HW, which starts `good-first-issue-comment`, and sets Status to Open.
+
+The track's issues are the repo's open issues labelled `good first issue` for GFI, and `help wanted` without `good first issue` for HW, whether in the project or not. One is in flight while it is:
+
+- unassigned
+- assigned with no open linked pull request
+- assigned with a pull request that waits on us, by the test `unassign-inactive-issues` uses: no feedback from a maintainer or `rtibblesbot` left unanswered by a commit
+- assigned and its activity can't be read
+
+A pull request the contributor has to act on, a draft or one with unanswered feedback, does not count: `unassign-inactive-issues` bounds how long they hold it.
+
+A run by hand draws every repo and track. Its `dry_run`, on by default, logs what would be released.
+
+In `scripts/constants.js` set:
+- `CONTRIBUTOR_PROJECT_NUMBER`: The project's number
+- `IN_FLIGHT_CAPS`: The cap for each track, by repo, with `default` for a repo not listed
+- `RELEASES_PER_DAY`: The expected releases per repo and track a day, while under the cap
+
 # `contributor-pr-reply`
 
 Sends reply to a community pull request, and acts on the issue that pull request closes.

@@ -422,4 +422,4 @@ function sweepAfterReminder(sentAt = Date.now()) {
   return sweep;
 }
 
-module.exports = { findInactiveAssignees, sweepAfterReminder, sweepTimeOn };
+module.exports = { activityReader, findInactiveAssignees, sweepAfterReminder, sweepTimeOn };
