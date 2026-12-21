@@ -9,6 +9,9 @@ The community-contribution spreadsheet is not one of those automations. `update-
 runs daily in this repo and upserts every public contributor PR in the org updated in the last two
 days. Run it by hand with `dry_run` to log the rows without writing, or a larger `days` to backfill.
 
+Nor is [`release-contributor-issues`](community-automations.md#release-contributor-issues), which
+runs hourly in this repo and labels contributor issues from the org project.
+
 Nor is the [privileged workflow guard](privileged-workflow-guard.md), which an org ruleset runs on
 every repo's pull requests.
 

@@ -364,6 +364,13 @@ const PR_STATS_REPOS = [
 // Repositories in which we accept open-source contributions
 const COMMUNITY_REPOS = [...PR_STATS_REPOS];
 
+const CONTRIBUTOR_PROJECT_NUMBER = 35;
+const IN_FLIGHT_CAPS = {
+  default: { GFI: 5, HW: 5 },
+  kolibri: { GFI: 10, HW: 5 },
+};
+const RELEASES_PER_DAY = 1;
+
 // Every place GitHub reads a pull request template from. The contents API is
 // case sensitive, so both spellings are needed.
 const PR_TEMPLATE_PATHS = [
@@ -447,6 +454,9 @@ module.exports = {
   HOLIDAY_MESSAGE,
   PR_STATS_REPOS,
   COMMUNITY_REPOS,
+  CONTRIBUTOR_PROJECT_NUMBER,
+  IN_FLIGHT_CAPS,
+  RELEASES_PER_DAY,
   PR_TEMPLATE_PATHS,
   PR_TEMPLATE_TARGET,
 };
