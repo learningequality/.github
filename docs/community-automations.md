@@ -211,6 +211,27 @@ In `scripts/constants.js` set:
 - `BOT_MESSAGE_INACTIVITY_REMINDER`: Reminder text
 - `INACTIVITY_REMINDERS`: The part of it that depends on what they have to act on
 
+# `merge-conflict-alert`
+
+Every day, asks contributors to resolve the merge conflicts of their open pull requests. Conflicts usually come from a merge to the base branch, for which GitHub sends no event.
+
+- The first run that finds conflicts adds the `merge-conflict` label
+- The next run that still finds them comments, once however long they last
+- A run that finds them resolved deletes the comment and removes the label, so that later conflicts notify the author again
+- A run that finds new conflicts after the reported ones were resolved deletes the comment, and the next run sends a new one. The reported ones are resolved once the pull request contains, by a merge or a rebase, the base branch commit that the comment records
+
+Drafts and pull requests by maintainers and bots get neither. A labelled pull request that becomes a draft keeps both until its conflicts are resolved.
+
+GitHub computes whether a pull request has conflicts only when asked. The run asks again for up to 25 seconds, then leaves the pull request as it is until the next day.
+
+A run by hand counts as a daily run, so it comments on pull requests that an earlier run labelled the same day.
+
+Without the daily schedule from the template sync, only runs by hand alert a repository's contributors.
+
+In `scripts/constants.js` set:
+- `BOT_MESSAGE_MERGE_CONFLICT`: Comment text
+- `LABEL_MERGE_CONFLICT`: The label
+
 # `pull-request-template`
 
 Fails the run when a pull request description does not carry the sections its template requires. It runs on `opened`, `edited` and `reopened`, so a corrected description clears the check. Maintainers and bots are exempt.

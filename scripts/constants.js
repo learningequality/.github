@@ -322,6 +322,17 @@ const BOT_MESSAGE_INACTIVITY_REMINDER = (author, waitingFor, date) =>
   `${INACTIVITY_REMINDERS[waitingFor.type](waitingFor.url, date)}\n\n` +
   `If you can no longer work on this, ask to be unassigned so others can pick it up. 😊${GSOC_NOTE}`;
 
+const LABEL_MERGE_CONFLICT = 'merge-conflict';
+const MERGE_CONFLICT_MARKER = '<!-- MERGE_CONFLICT -->';
+const MERGE_CONFLICT_BASE = /<!-- MERGE_CONFLICT_BASE: (\w+) -->/;
+
+const BOT_MESSAGE_MERGE_CONFLICT = (author, baseBranch, baseOid) =>
+  `${MERGE_CONFLICT_MARKER}\n<!-- MERGE_CONFLICT_BASE: ${baseOid} -->\n\n` +
+  `Hi @${author}! 👋\n\n` +
+  `**This pull request has merge conflicts with \`${baseBranch}\`, so it can't be merged. ` +
+  `Please [resolve them](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/addressing-merge-conflicts) ` +
+  `and push the result.** This comment goes away once they're resolved.`;
+
 const HOLIDAY_MESSAGE = (startDate, endDate) =>
   `Season's greetings! 👋 \n\n We'd like to thank everyone for another year of fruitful collaborations, engaging discussions, and for the continued support of our work. **Learning Equality will be on holidays from ${startDate} to ${endDate}.** We look forward to much more in the new year and wish you a very happy holiday season!${GSOC_NOTE}`;
 
@@ -421,6 +432,10 @@ module.exports = {
   INACTIVITY_REMINDER_MARKER,
   BOT_MESSAGE_INACTIVITY_REMINDER,
   BOT_MESSAGE_PULL_REQUEST_INACTIVE_CLOSED,
+  LABEL_MERGE_CONFLICT,
+  MERGE_CONFLICT_MARKER,
+  MERGE_CONFLICT_BASE,
+  BOT_MESSAGE_MERGE_CONFLICT,
   ACCOUNT_RECENT_DAYS,
   ACCOUNT_CLOSED_DAYS,
   ACCOUNT_SIGNALS_MARKER,

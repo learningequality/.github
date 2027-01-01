@@ -1,4 +1,6 @@
-// Fakes shared by the tests of the sweep and of the reminder
+// Fakes shared by the tests that read assignee activity or merge conflicts
+
+const { setImmediate: nextTurn } = require('node:timers/promises');
 
 const {
   INACTIVITY_DAYS,
@@ -91,6 +93,16 @@ const reminderComment = (days, { assignee = ASSIGNEE, login = LE_BOT_USERNAME } 
   body: `${INACTIVITY_REMINDER_MARKER(assignee)} Hi`,
   created_at: daysAgo(days),
 });
+
+async function runningTimers(t, promise) {
+  let isSettled = false;
+  const settled = promise.finally(() => (isSettled = true));
+  while (!isSettled) {
+    await nextTurn();
+    t.mock.timers.runAll();
+  }
+  return settled;
+}
 
 const httpError = status => Object.assign(new Error(`HTTP ${status}`), { status });
 
@@ -201,4 +213,5 @@ module.exports = {
   pullRequest,
   reminderComment,
   review,
+  runningTimers,
 };

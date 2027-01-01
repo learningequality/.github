@@ -8,10 +8,10 @@ on:
   workflow_call:
     secrets:
       LE_BOT_APP_ID:
-        description: "Forwarded to: inactivity-reminder, unassign-inactive-issues"
+        description: "Forwarded to: inactivity-reminder, unassign-inactive-issues, merge-conflict-alert"
         required: true
       LE_BOT_PRIVATE_KEY:
-        description: "Forwarded to: inactivity-reminder, unassign-inactive-issues"
+        description: "Forwarded to: inactivity-reminder, unassign-inactive-issues, merge-conflict-alert"
         required: true
       SLACK_COMMUNITY_NOTIFICATIONS_WEBHOOK_URL:
         description: "Forwarded to: unassign-inactive-issues"
@@ -36,3 +36,12 @@ jobs:
       LE_BOT_APP_ID: ${{ secrets.LE_BOT_APP_ID }}
       LE_BOT_PRIVATE_KEY: ${{ secrets.LE_BOT_PRIVATE_KEY }}
       SLACK_COMMUNITY_NOTIFICATIONS_WEBHOOK_URL: ${{ secrets.SLACK_COMMUNITY_NOTIFICATIONS_WEBHOOK_URL }}
+  merge-conflict-alert:
+    name: Merge Conflict Alert
+    if: ${{ (github.event_name == 'schedule' && github.event.schedule == '1 1 * * *') || github.event_name == 'workflow_dispatch' }}
+    uses: learningequality/.github/.github/workflows/merge-conflict-alert.yml@main
+    permissions:
+      contents: read
+    secrets:
+      LE_BOT_APP_ID: ${{ secrets.LE_BOT_APP_ID }}
+      LE_BOT_PRIVATE_KEY: ${{ secrets.LE_BOT_PRIVATE_KEY }}
