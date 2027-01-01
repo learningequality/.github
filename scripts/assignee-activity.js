@@ -1,7 +1,19 @@
 // See docs/community-automations.md
 
-const { BOT_USERNAMES, INACTIVITY_DAYS, RTIBBLESBOT_USERNAME, SWEEP_TIME } = require('./constants');
-const { isMaintainer } = require('./utils');
+const {
+  BOT_USERNAMES,
+  INACTIVITY_DAYS,
+  LE_BOT_USERNAME,
+  MERGE_CONFLICT_MARKER,
+  RTIBBLESBOT_USERNAME,
+  SWEEP_TIME,
+} = require('./constants');
+const {
+  areReportedConflictsResolved,
+  findBotComments,
+  getMergeState,
+  isMaintainer,
+} = require('./utils');
 
 // Under the 4 days from Thursday's run to Monday's sweep, because scheduled runs start late
 const MIN_NOTICE_MS = 3 * 24 * 60 * 60 * 1000;
@@ -209,8 +221,8 @@ async function isMember(owner, username, github) {
 }
 
 /**
- * Reads how long assignees have gone without progress. The measure is their commits: comments,
- * theirs or anyone else's, change nothing.
+ * Reads how long assignees have gone without progress. The measure is their commits, and
+ * whether they resolved merge conflicts: comments, theirs or anyone else's, change nothing.
  */
 function activityReader({ github, context }) {
   const maintainers = new Map();
@@ -290,20 +302,57 @@ function activityReader({ github, context }) {
     return first;
   }
 
-  async function pullRequestClock({ number, url, isDraft, repository }, assignee) {
-    const data = await github.graphql(PULL_REQUEST_QUERY, {
-      owner: repository.owner.login,
-      repo: repository.name,
+  /**
+   * When the author was told of the merge conflicts that the pull request still has, or null.
+   */
+  async function conflictsReportedAt(owner, repo, number) {
+    const [comment] = await findBotComments(
       number,
-    });
+      LE_BOT_USERNAME,
+      MERGE_CONFLICT_MARKER,
+      owner,
+      repo,
+      github,
+    );
+    if (!comment) {
+      return null;
+    }
+    const { mergeable, headOid } = await getMergeState(owner, repo, number, github);
+    if (mergeable === 'UNKNOWN') {
+      throw new Error(`GitHub has not computed whether #${number} has merge conflicts`);
+    }
+    if (
+      mergeable === 'MERGEABLE' ||
+      (await areReportedConflictsResolved(comment, headOid, owner, repo, github))
+    ) {
+      return null;
+    }
+    return new Date(comment.created_at);
+  }
+
+  async function pullRequestClock({ number, url, isDraft, repository }, assignee) {
+    const owner = repository.owner.login;
+    const repo = repository.name;
+    const data = await github.graphql(PULL_REQUEST_QUERY, { owner, repo, number });
     const pullRequest = {
       ...data.repository.pullRequest,
       assigneeCommits: await getAssigneeCommits(data.repository.pullRequest, assignee),
     };
     const review = await firstUnansweredReview(pullRequest, assignee);
-    const feedback = review && { type: 'feedback', url: review.url };
-    if (!isDraft) {
-      return review && { startedAt: new Date(review.submittedAt), waitingFor: feedback };
+    const conflictedAt = await conflictsReportedAt(owner, repo, number);
+    const feedback = review && {
+      startedAt: new Date(review.submittedAt),
+      waitingFor: { type: 'feedback', url: review.url, conflictsUrl: conflictedAt && url },
+    };
+    const conflicts = conflictedAt && {
+      startedAt: conflictedAt,
+      waitingFor: { type: 'conflicts', url },
+    };
+    const [first = null] = [feedback, conflicts]
+      .filter(Boolean)
+      .sort((a, b) => a.startedAt - b.startedAt);
+    if (!isDraft || conflictedAt) {
+      return first;
     }
     const startedAt = latest([
       pullRequest.createdAt,
@@ -311,15 +360,14 @@ function activityReader({ github, context }) {
       ...pullRequest.assigneeCommits.map(({ committedDate }) => committedDate),
     ]);
     // Marking a draft ready does not answer its feedback, only a commit does
-    return { startedAt, waitingFor: feedback ?? { type: 'draft', url } };
+    return { startedAt, waitingFor: feedback?.waitingFor ?? { type: 'draft', url } };
   }
 
   /**
    * Returns { startedAt, waitingFor, openPullRequests } for an assignee of an issue. startedAt is
    * when their inactivity clock started, or null while they are waiting on us. waitingFor is what
-   * they have to act on: a type, 'feedback', 'draft' or 'pullRequest', and its URL.
-   * openPullRequests are their own open pull requests that close the issue. Throws when the
-   * activity cannot be read.
+   * they have to act on, as BOT_MESSAGE_INACTIVITY_REMINDER takes it. openPullRequests are their
+   * own open pull requests that close the issue. Throws when the activity cannot be read.
    */
   async function getClock(owner, repo, issueNumber, assignee) {
     const { repository } = await github.graphql(ISSUE_QUERY, { owner, repo, number: issueNumber });

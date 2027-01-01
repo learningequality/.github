@@ -48,6 +48,7 @@ const reminder = (waitingFor, login = ASSIGNEE, date = 'Monday 21 December (UTC)
   body: BOT_MESSAGE_INACTIVITY_REMINDER(login, waitingFor, date),
 });
 
+const PULL_REQUEST_URL = `https://github.com/${OWNER}/${REPO}/pull/20`;
 const NO_PULL_REQUEST = { type: 'pullRequest', url: null };
 
 const REMINDED = [
@@ -111,6 +112,42 @@ const REMINDED = [
     }),
     { type: 'draft', url: `https://github.com/${OWNER}/${REPO}/pull/21` },
   ],
+  [
+    'merge conflicts',
+    () => ({ pullRequests: [pullRequest({ mergeable: 'CONFLICTING', conflictComment: DUE })] }),
+    { type: 'conflicts', url: PULL_REQUEST_URL },
+  ],
+  [
+    'feedback and the merge conflicts that came after it',
+    () => ({
+      pullRequests: [
+        pullRequest({
+          reviews: [review(MAINTAINER, 'a', DUE + 1, CHANGES)],
+          mergeable: 'CONFLICTING',
+          conflictComment: DUE,
+        }),
+      ],
+    }),
+    {
+      type: 'feedback',
+      url: `https://github.com/review/${MAINTAINER}/${DUE + 1}`,
+      conflictsUrl: PULL_REQUEST_URL,
+    },
+  ],
+  [
+    'the merge conflicts of a draft, whatever was pushed since',
+    () => ({
+      pullRequests: [
+        pullRequest({
+          isDraft: true,
+          commits: [commit('a', 1)],
+          mergeable: 'CONFLICTING',
+          conflictComment: DUE,
+        }),
+      ],
+    }),
+    { type: 'conflicts', url: PULL_REQUEST_URL },
+  ],
 ];
 
 for (const [name, options, waitingFor] of REMINDED) {
@@ -124,6 +161,17 @@ for (const [name, options, waitingFor] of REMINDED) {
   });
 }
 
+test('a reminder that mentions conflicts names them and links the pull request', () => {
+  for (const waitingFor of [
+    { type: 'conflicts', url: PULL_REQUEST_URL },
+    { type: 'feedback', url: 'https://github.com/review', conflictsUrl: PULL_REQUEST_URL },
+  ]) {
+    const { body } = reminder(waitingFor);
+    assert.match(body, /merge conflicts/);
+    assert.ok(body.includes(PULL_REQUEST_URL));
+  }
+});
+
 test('sends nothing to an assignee the next sweep would keep', async () => {
   const github = fakeGithub({ assigned: { [ASSIGNEE]: DUE - 1 } });
   await run(remind, github);
@@ -134,6 +182,7 @@ test('sends nothing to an assignee the next sweep would keep', async () => {
 test('sends nothing to an assignee waiting on review, or to a member', async () => {
   for (const options of [
     { pullRequests: [pullRequest()] },
+    { pullRequests: [pullRequest({ mergeable: 'MERGEABLE', conflictComment: DUE })] },
     { assigned: { [MAINTAINER]: DUE } },
     { assigned: { [ASSIGNEE]: DUE }, failing: 'membership' },
   ]) {

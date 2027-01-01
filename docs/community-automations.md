@@ -117,10 +117,10 @@ The track's issues are the repo's open issues labelled `good first issue` for GF
 
 - unassigned
 - assigned with no open linked pull request
-- assigned with a pull request that waits on us, by the test `unassign-inactive-issues` uses: no feedback from a maintainer or `rtibblesbot` left unanswered by a commit
+- assigned with a pull request that waits on us, by the test `unassign-inactive-issues` uses: no feedback from a maintainer or `rtibblesbot` left unanswered by a commit, and no merge conflicts that `merge-conflict-alert` commented on
 - assigned and its activity can't be read
 
-A pull request the contributor has to act on, a draft or one with unanswered feedback, does not count: `unassign-inactive-issues` bounds how long they hold it.
+A pull request the contributor has to act on, a draft or one with unanswered feedback or unresolved conflicts, does not count: `unassign-inactive-issues` bounds how long they hold it.
 
 A run by hand draws every repo and track. Its `dry_run`, on by default, logs what would be released.
 
@@ -175,15 +175,17 @@ In `scripts/constants.js` set:
 
 # `unassign-inactive-issues`
 
-Every Monday, unassigns contributors who have gone `INACTIVITY_DAYS` (14) days without progress, and closes their open pull requests that are linked to the issue. Progress means commits. A comment, a reminder, or a thread resolved without a commit changes nothing.
+Every Monday, unassigns contributors who have gone `INACTIVITY_DAYS` (14) days without progress, and closes their open pull requests that are linked to the issue. Progress means commits, and resolving merge conflicts. A comment, a reminder, or a thread resolved without a commit changes nothing.
 
 The days are counted from:
 
 | The assignee's linked pull request | Counted from |
 |---|---|
 | In review, with unanswered feedback | the first unanswered feedback |
-| In review, with none | not counted: they are waiting on us |
-| A draft | their last commit, or when it was opened, reopened or turned into a draft, if later |
+| In review or a draft, with unresolved merge conflicts | the `merge-conflict-alert` comment |
+| In review or a draft, with both | the earlier of the two |
+| In review, with neither | not counted: they are waiting on us |
+| A draft, with no unresolved merge conflicts | their last commit, or when it was opened, reopened or turned into a draft, if later |
 | None open | the assignment, or when their last linked pull request closed, if later |
 
 The days are never counted from before the assignment. With several open pull requests, one that is waiting on us is enough to keep the assignment; otherwise the latest date counts.
@@ -191,6 +193,8 @@ The days are never counted from before the assignment. With several open pull re
 Nobody is unassigned without an `inactivity-reminder` comment sent since the date their days are counted from, or before the date in that comment. Without one, they wait for the next reminder and the run logs a warning. So a repository that has not merged the template sync with the Thursday schedule unassigns nobody.
 
 **Feedback** is a maintainer's review, unless it is an approval with no inline comments, or an `rtibblesbot` review that leaves any finding open, in a thread or in its summary, except `praise`. A reply in an existing thread is not feedback. A later commit answers it, unless a maintainer or a bot made that commit. So does an approval by a maintainer with no inline comments. A later `rtibblesbot` review that leaves nothing open answers the bot's own feedback, not a maintainer's.
+
+**Merge conflicts** count once `merge-conflict-alert` has commented on them, and until they are resolved: no other commit ends them. The run reads the current state, so conflicts resolved since the last daily run don't count, nor do new ones that came after them. If GitHub still hasn't computed that state after several tries, the run skips the assignee and logs a warning.
 
 A linked pull request is one by the assignee that closes the issue, through a closing keyword or the Development sidebar. Organization members and site admins are never unassigned. If the activity or membership of an assignee can't be read, the run skips them and logs a warning.
 
@@ -203,7 +207,7 @@ In `scripts/constants.js` set:
 
 Every Thursday, reminds each assignee whom `unassign-inactive-issues` would unassign the next Monday unless they act. By then they have gone at least 10 days without progress, and each gets one reminder, 4 days before the removal. The same assignees are exempt or skipped.
 
-The comment goes on the issue and gives the date. It depends on what the assignee has to act on: unanswered feedback, a stalled draft, or no open pull request. It carries an `INACTIVITY_REMINDER` marker with their login, so running the workflow again posts no second one. If the earlier comments can't be read, it posts nothing and logs a warning.
+The comment goes on the issue and gives the date. It depends on what the assignee has to act on: unanswered feedback, merge conflicts, a stalled draft, or no open pull request. When conflicts came after unanswered feedback, it names both. It carries an `INACTIVITY_REMINDER` marker with their login, so running the workflow again posts no second one. If the earlier comments can't be read, it posts nothing and logs a warning.
 
 A run by hand gives at least 3 days' notice: from Friday to Sunday, it gives the date of the Monday a week later.
 
@@ -226,7 +230,7 @@ GitHub computes whether a pull request has conflicts only when asked. The run as
 
 A run by hand counts as a daily run, so it comments on pull requests that an earlier run labelled the same day.
 
-Without the daily schedule from the template sync, only runs by hand alert a repository's contributors.
+The date of the comment starts the days that `unassign-inactive-issues` counts. Without the daily schedule from the template sync, only runs by hand alert a repository's contributors.
 
 In `scripts/constants.js` set:
 - `BOT_MESSAGE_MERGE_CONFLICT`: Comment text

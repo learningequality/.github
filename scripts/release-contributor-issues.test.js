@@ -295,6 +295,13 @@ test('an assigned issue whose pull request has unanswered feedback is not in fli
   assert.equal(released, true);
 });
 
+test('an assigned issue whose pull request has unresolved conflicts is not in flight', async () => {
+  const { released } = await releasesWithAssigned({
+    pullRequests: [pullRequest({ mergeable: 'CONFLICTING', conflictComment: 1 })],
+  });
+  assert.equal(released, true);
+});
+
 test('an assigned issue whose activity cannot be read is in flight', async () => {
   const { released, core } = await releasesWithAssigned({ failing: 'activity' });
   assert.equal(released, false);

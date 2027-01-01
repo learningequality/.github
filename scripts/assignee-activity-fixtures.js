@@ -3,6 +3,7 @@
 const { setImmediate: nextTurn } = require('node:timers/promises');
 
 const {
+  BOT_MESSAGE_MERGE_CONFLICT,
   INACTIVITY_DAYS,
   INACTIVITY_REMINDER_MARKER,
   LE_BOT_USERNAME,
@@ -60,6 +61,12 @@ const finding = (oid, days, { label = 'nitpick', resolvedBy = null } = {}) => ({
   },
 });
 
+const botComment = (marker, days, login = LE_BOT_USERNAME) => ({
+  user: { login },
+  body: `${marker} Hi`,
+  created_at: daysAgo(days),
+});
+
 const pullRequest = ({
   number = 20,
   author = ASSIGNEE,
@@ -71,6 +78,9 @@ const pullRequest = ({
   reviews = [],
   threads = [],
   draftedOrReopened = null,
+  mergeable = 'MERGEABLE',
+  conflictComment = null,
+  reportedBaseMerged = false,
 } = {}) => ({
   number,
   url: `https://github.com/${OWNER}/${REPO}/pull/${number}`,
@@ -83,16 +93,26 @@ const pullRequest = ({
   commits: { nodes: commits },
   reviews: { nodes: reviews },
   reviewThreads: { nodes: threads },
+  mergeable,
+  headRefOid: `head${number}`,
+  baseRef: { target: { oid: 'latestBase' } },
+  reportedBaseMerged,
+  issueComments:
+    conflictComment === null
+      ? []
+      : [
+          botComment(
+            BOT_MESSAGE_MERGE_CONFLICT(author, 'develop', 'reportedBase'),
+            conflictComment,
+          ),
+        ],
   timelineItems: {
     nodes: draftedOrReopened === null ? [] : [{ createdAt: daysAgo(draftedOrReopened) }],
   },
 });
 
-const reminderComment = (days, { assignee = ASSIGNEE, login = LE_BOT_USERNAME } = {}) => ({
-  user: { login },
-  body: `${INACTIVITY_REMINDER_MARKER(assignee)} Hi`,
-  created_at: daysAgo(days),
-});
+const reminderComment = (days, { assignee = ASSIGNEE, login } = {}) =>
+  botComment(INACTIVITY_REMINDER_MARKER(assignee), days, login);
 
 async function runningTimers(t, promise) {
   let isSettled = false;
@@ -152,7 +172,15 @@ function fakeGithub({
       return { repository: { pullRequest: pullRequests.find(p => p.number === variables.number) } };
     },
     rest: {
-      repos: { get: async () => ({ data: { owner: { login: OWNER } } }) },
+      repos: {
+        get: async () => ({ data: { owner: { login: OWNER } } }),
+        compareCommitsWithBasehead: async ({ basehead }) => {
+          const { reportedBaseMerged } = pullRequests.find(
+            ({ headRefOid }) => basehead === `reportedBase...${headRefOid}`,
+          );
+          return { data: { behind_by: reportedBaseMerged ? 0 : 1 } };
+        },
+      },
       orgs: {
         getMembershipForUser: async ({ username }) => {
           if (failing === 'membership') throw httpError(500);
@@ -171,9 +199,11 @@ function fakeGithub({
       issues: {
         listForRepo: async ({ labels }) => ({ data: labels ? [] : issues }),
         removeAssignees: async ({ assignees }) => calls.unassigned.push(...assignees),
-        listComments: async ({ since }) => {
+        listComments: async ({ issue_number, since }) => {
           if (failing === 'comments') throw httpError(500);
-          return { data: issueComments.filter(c => !since || c.created_at >= since) };
+          const comments =
+            pullRequests.find(p => p.number === issue_number)?.issueComments ?? issueComments;
+          return { data: comments.filter(c => !since || c.created_at >= since) };
         },
         createComment: async ({ issue_number, body }) => {
           if (failing === 'comment' && issue_number === ISSUE) throw httpError(500);

@@ -25,6 +25,7 @@ jobs:
           private-key: ${{ secrets.LE_BOT_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: kolibri,studio,kolibri-design-system,le-utils,.github,ricecooker,morango
+          permission-contents: read
           permission-issues: write
           permission-members: read
           permission-organization-projects: write
