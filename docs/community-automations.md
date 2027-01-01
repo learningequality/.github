@@ -55,7 +55,9 @@ Manages GitHub issue comments. Sends Slack notifications and GitHub bot replies.
 | **Other** | Unassigned `help-wanted` + good first issue, one assigned issue without a PR in review | `/assign` command | No | Yes | Yes | Dynamic no-PR message naming that issue |
 | **Other** | Unassigned `help-wanted` + good first issue, assigned issue, PR or unassignment lookup fails | `/assign` command | No | Yes | Yes | `BOT_MESSAGE_ASSIGN_CHECK_FAILED` |
 
-`*` There is an additional optimization that prevents more than one bot message per hour to not overwhelm issue comment section
+`*` At most one such reply per commenter per hour
+
+Every reply greets the commenter by `@` mention.
 
 **`/assign` command** applies to all external contributors (close contributors, issue creators). Detected when the comment contains `/assign` as a standalone word (`/assign me` matches, `/assignee` does not). `/assign` Slack activity goes to `#support-dev-notifications` only, except when a contributor's GitHub activity is still not visible on a second attempt: that also goes to `#support-dev`.
 
@@ -79,6 +81,8 @@ Before assigning someone, the bot checks whether they were removed for inactivit
 **`/assign` cross-repo limit:** Contributors can have up to 2 assigned issues across all community repos (`COMMUNITY_REPOS`). Issues unassigned within the last 7 days count toward the limit (`currentAssignments + recentUnassignments >= MAX_ASSIGNED_ISSUES`).
 
 **`/assign` progress gate:** A contributor holding one issue gets a second only when one of their own open pull requests that is in review links that issue as closing (closing keyword or Development sidebar). A contributor waiting on review feedback can take another issue meanwhile. A draft does not count, nor does a bare mention or a closed pull request. The decline names the issue waiting for a pull request and says that dropping it starts the cooldown. If the assigned issue or pull request lookup fails, the bot declines and asks the contributor to try again. Assignment by a maintainer is not gated.
+
+**`/assign` re-check:** Just before assigning, the bot reads the issue's assignees again, because the event's copy is from when the comment was made. If someone else now holds the issue, for example from a concurrent `/assign`, it replies `BOT_MESSAGE_ALREADY_ASSIGNED`. If the read fails, it replies `BOT_MESSAGE_ASSIGN_CHECK_FAILED`.
 
 In `scripts/constants.js` set:
 - `BOT_MESSAGE_ISSUE_NOT_OPEN`: _Issue not open for contribution_ message text
