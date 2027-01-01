@@ -10,7 +10,7 @@ repos:
       - id: end-of-file-fixer
         exclude: '^.+?\.json$'
   - repo: https://github.com/astral-sh/uv-pre-commit
-    rev: 0.13.13
+    rev: 0.14.0
     hooks:
       - id: uv-lock
   - repo: https://github.com/google/yamlfmt
@@ -30,7 +30,7 @@ repos:
       - id: zizmor
         args: [--no-progress, --offline, --min-confidence, medium]
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.17.6
+    rev: v0.17.8
     hooks:
       - id: ruff-check
         args: [--fix]
