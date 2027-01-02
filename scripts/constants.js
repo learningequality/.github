@@ -279,19 +279,19 @@ const BOT_MESSAGE_PULL_REQUEST_UNLINKED_CLOSED =
 const BOT_MESSAGE_PULL_REQUEST_CLOSED = (author, issueUrl) =>
   `👋 Hi @${author}, thanks for your interest! \n\n **We're closing this pull request because ${issueUrl} is assigned to someone else.** Visit [Contributing guidelines](https://learningequality.org/contributing-to-our-open-code-base) to learn about the contributing process and how to find suitable issues. If there are no unassigned 'help wanted' issues available, please wait until new ones are added. \n\n We really appreciate your willingness to help. 😊${GSOC_NOTE}`;
 
-// How long an assignee can go without a commit, unless they are waiting on us
+// How long an assignee can go without progress, unless they are waiting on us
 const INACTIVITY_DAYS = 14;
 
 const BOT_MESSAGE_UNASSIGNED = assignees =>
   `Automatically unassigning ${assignees.map(login => `@${login}`).join(', ')} due to inactivity ` +
-  `(no new commits for ${INACTIVITY_DAYS} days). ` +
+  `(no progress for ${INACTIVITY_DAYS} days). ` +
   `**You can't self-assign issues for the next ${ASSIGN_COOLDOWN_DAYS} days.** ` +
   `After that, you're welcome to pick up this or another issue. Thank you!`;
 
 const BOT_MESSAGE_PULL_REQUEST_INACTIVE_CLOSED = (author, issueUrl) =>
   `Hi @${author}! 👋\n\n` +
   `**We're closing this pull request because you were unassigned from ${issueUrl} for inactivity ` +
-  `(no new commits for ${INACTIVITY_DAYS} days).** ` +
+  `(no progress for ${INACTIVITY_DAYS} days).** ` +
   `If you're assigned to the issue again, a maintainer can reopen it.\n\n` +
   `Thank you for the work you've put in. 😊${GSOC_NOTE}`;
 
@@ -305,6 +305,10 @@ const INACTIVITY_REMINDERS = {
     `[This feedback](${url}) on your pull request is waiting for you. ` +
     `**Please review it and push the necessary changes before ${date}, or you'll be unassigned ` +
     `from this issue and your pull request will be closed.**`,
+  conflicts: (url, date) =>
+    `Your pull request ${url} has merge conflicts. ` +
+    `**Please resolve them before ${date}, or you'll be unassigned from this issue and your pull ` +
+    `request will be closed.**`,
   draft: (url, date) =>
     `Your draft pull request ${url} has had no changes for a while. ` +
     `**Please push a commit or mark it ready for review before ${date}, or you'll be unassigned ` +
@@ -315,12 +319,29 @@ const INACTIVITY_REMINDERS = {
     `A draft is fine if you're still working on it.`,
 };
 
-// waitingFor says what the assignee has to act on: { type, url }, as in INACTIVITY_REMINDERS
+// waitingFor says what the assignee has to act on: { type, url }, as in INACTIVITY_REMINDERS. With
+// feedback, conflictsUrl is their pull request if it also has merge conflicts.
 const BOT_MESSAGE_INACTIVITY_REMINDER = (author, waitingFor, date) =>
   `${INACTIVITY_REMINDER_MARKER(author)}\n\n` +
   `Hi @${author}! 👋\n\n` +
   `${INACTIVITY_REMINDERS[waitingFor.type](waitingFor.url, date)}\n\n` +
+  (waitingFor.conflictsUrl
+    ? `**Please also resolve the merge conflicts in ${waitingFor.conflictsUrl} by then.**\n\n`
+    : '') +
   `If you can no longer work on this, ask to be unassigned so others can pick it up. 😊${GSOC_NOTE}`;
+
+const LABEL_MERGE_CONFLICT = 'merge-conflict';
+const MERGE_CONFLICT_MARKER = '<!-- MERGE_CONFLICT -->';
+const MERGE_CONFLICT_BASE = /<!-- MERGE_CONFLICT_BASE: (\w+) -->/;
+
+const BOT_MESSAGE_MERGE_CONFLICT = (author, baseBranch, baseOid) =>
+  `${MERGE_CONFLICT_MARKER}\n<!-- MERGE_CONFLICT_BASE: ${baseOid} -->\n\n` +
+  `Hi @${author}! 👋\n\n` +
+  `**This pull request has merge conflicts with \`${baseBranch}\`, so it can't be merged. ` +
+  `Please [resolve them](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/addressing-merge-conflicts) ` +
+  `and push the result.** This comment goes away once they're resolved.\n\n` +
+  `If you're assigned to the issue this pull request closes, conflicts left unresolved for ` +
+  `${INACTIVITY_DAYS} days count as inactivity: you'd be unassigned and the pull request closed.`;
 
 const HOLIDAY_MESSAGE = (startDate, endDate) =>
   `Season's greetings! 👋 \n\n We'd like to thank everyone for another year of fruitful collaborations, engaging discussions, and for the continued support of our work. **Learning Equality will be on holidays from ${startDate} to ${endDate}.** We look forward to much more in the new year and wish you a very happy holiday season!${GSOC_NOTE}`;
@@ -421,6 +442,10 @@ module.exports = {
   INACTIVITY_REMINDER_MARKER,
   BOT_MESSAGE_INACTIVITY_REMINDER,
   BOT_MESSAGE_PULL_REQUEST_INACTIVE_CLOSED,
+  LABEL_MERGE_CONFLICT,
+  MERGE_CONFLICT_MARKER,
+  MERGE_CONFLICT_BASE,
+  BOT_MESSAGE_MERGE_CONFLICT,
   ACCOUNT_RECENT_DAYS,
   ACCOUNT_CLOSED_DAYS,
   ACCOUNT_SIGNALS_MARKER,

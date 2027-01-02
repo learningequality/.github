@@ -195,3 +195,14 @@ automations:
       LE_BOT_APP_ID: required
       LE_BOT_PRIVATE_KEY: required
       SLACK_COMMUNITY_NOTIFICATIONS_WEBHOOK_URL: optional
+  - name: merge-conflict-alert
+    enabled: true
+    leaf: merge-conflict-alert.yml
+    on:
+      schedule:
+        cron: "1 1 * * *"
+      workflow_dispatch: {}
+    if: "(github.event_name == 'schedule' && github.event.schedule == '1 1 * * *') || github.event_name == 'workflow_dispatch'"
+    secrets:
+      LE_BOT_APP_ID: required
+      LE_BOT_PRIVATE_KEY: required

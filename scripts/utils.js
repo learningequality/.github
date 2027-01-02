@@ -1,4 +1,4 @@
-const { BOT_USERNAMES, MAINTAINER_TEAMS } = require('./constants');
+const { BOT_USERNAMES, MAINTAINER_TEAMS, MERGE_CONFLICT_BASE } = require('./constants');
 // const { CLOSE_CONTRIBUTORS, TEAMS_WITH_CLOSE_CONTRIBUTORS } = require('./constants');
 const { CLOSE_CONTRIBUTORS } = require('./constants');
 
@@ -471,28 +471,83 @@ async function getMergedPullRequestCount(author, owner, { github, core }) {
 }
 
 /**
- * Deletes bot comments on an issue that contain a specific marker string.
+ * Finds bot comments on an issue that contain a specific marker string, oldest first.
+ */
+async function findBotComments(issueNumber, botUsername, marker, owner, repo, github) {
+  const comments = await github.paginate(github.rest.issues.listComments, {
+    owner,
+    repo,
+    issue_number: issueNumber,
+    per_page: 100,
+  });
+  return comments.filter(c => c.user?.login === botUsername && c.body?.includes(marker));
+}
+
+/**
+ * Deletes bot comments on an issue that contain a specific marker string, and returns
+ * whether every call succeeded.
  */
 async function deleteBotComments(issueNumber, botUsername, marker, owner, repo, github, core) {
   try {
-    const comments = await github.paginate(github.rest.issues.listComments, {
-      owner,
-      repo,
-      issue_number: issueNumber,
-    });
-
-    const toDelete = comments.filter(
-      c => c.user?.login === botUsername && c.body?.includes(marker),
-    );
+    const toDelete = await findBotComments(issueNumber, botUsername, marker, owner, repo, github);
     await Promise.all(
       toDelete.map(async comment => {
         await github.rest.issues.deleteComment({ owner, repo, comment_id: comment.id });
         core.info(`Deleted bot comment ${comment.id} on issue #${issueNumber}`);
       }),
     );
+    return true;
   } catch (error) {
     core.warning(`Failed to delete bot comments on #${issueNumber}: ` + error.message);
+    return false;
   }
+}
+
+// GitHub starts computing the state when it is first read. Across our repositories on
+// 1 January 2027, nearly every one was ready 5 seconds later.
+const MERGEABLE_RETRIES = 5;
+const MERGEABLE_RETRY_MS = 5000;
+
+/**
+ * Returns { mergeable, headOid, baseOid }. mergeable is 'CONFLICTING', 'MERGEABLE', or 'UNKNOWN'
+ * when GitHub still has not computed it after every retry. baseOid is the base branch's latest
+ * commit: GitHub's own baseRefOid stays at an older one.
+ */
+async function getMergeState(owner, repo, number, github) {
+  const query = `
+    query ($owner: String!, $repo: String!, $number: Int!) {
+      repository(owner: $owner, name: $repo) {
+        pullRequest(number: $number) {
+          mergeable
+          headRefOid
+          baseRef {
+            target {
+              oid
+            }
+          }
+        }
+      }
+    }`;
+
+  for (let retries = 0; ; retries++) {
+    const { repository } = await github.graphql(query, { owner, repo, number });
+    const { mergeable, headRefOid, baseRef } = repository.pullRequest;
+    if (mergeable !== 'UNKNOWN' || retries === MERGEABLE_RETRIES) {
+      return { mergeable, headOid: headRefOid, baseOid: baseRef.target.oid };
+    }
+    await new Promise(resolve => setTimeout(resolve, MERGEABLE_RETRY_MS));
+  }
+}
+
+async function areReportedConflictsResolved(comment, headOid, owner, repo, github) {
+  const [, reportedOid] = comment.body.match(MERGE_CONFLICT_BASE);
+  const { data } = await github.rest.repos.compareCommitsWithBasehead({
+    owner,
+    repo,
+    basehead: `${reportedOid}...${headOid}`,
+    per_page: 1,
+  });
+  return data.behind_by === 0;
 }
 
 /**
@@ -602,6 +657,9 @@ module.exports = {
   getIssues,
   getPullRequests,
   getMergedPullRequestCount,
+  findBotComments,
   deleteBotComments,
+  getMergeState,
+  areReportedConflictsResolved,
   getRecentUnassignments,
 };

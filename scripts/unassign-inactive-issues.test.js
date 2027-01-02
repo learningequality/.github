@@ -19,6 +19,7 @@ const {
   pullRequest,
   reminderComment,
   review,
+  runningTimers,
 } = require('./assignee-activity-fixtures');
 const {
   BOT_MESSAGE_PULL_REQUEST_INACTIVE_CLOSED,
@@ -223,6 +224,42 @@ const REMOVED = [
             review(MAINTAINER, 'a', OVERDUE + 2, CHANGES),
             review(RTIBBLESBOT_USERNAME, 'a', OVERDUE),
           ],
+        }),
+      ],
+    },
+  ],
+  [
+    'conflicts left unresolved, whatever was pushed since',
+    {
+      pullRequests: [
+        pullRequest({
+          commits: [commit('a', LONG_AGO), commit('b', 1)],
+          mergeable: 'CONFLICTING',
+          conflictComment: OVERDUE,
+        }),
+      ],
+    },
+  ],
+  [
+    'feedback from before the conflicts, counting from the feedback',
+    {
+      pullRequests: [
+        pullRequest({
+          reviews: [review(MAINTAINER, 'a', OVERDUE, CHANGES)],
+          mergeable: 'CONFLICTING',
+          conflictComment: RECENT,
+        }),
+      ],
+    },
+  ],
+  [
+    'feedback from after the conflicts, counting from the conflicts',
+    {
+      pullRequests: [
+        pullRequest({
+          reviews: [review(MAINTAINER, 'a', RECENT, CHANGES)],
+          mergeable: 'CONFLICTING',
+          conflictComment: OVERDUE,
         }),
       ],
     },
@@ -481,6 +518,30 @@ const KEPT = [
       ],
     },
   ],
+  [
+    'conflicts resolved since the last daily run',
+    { pullRequests: [pullRequest({ mergeable: 'MERGEABLE', conflictComment: OVERDUE })] },
+  ],
+  [
+    'conflicts that came back after those in the comment were resolved',
+    {
+      pullRequests: [
+        pullRequest({
+          mergeable: 'CONFLICTING',
+          conflictComment: OVERDUE,
+          reportedBaseMerged: true,
+        }),
+      ],
+    },
+  ],
+  [
+    'conflicts they were told of recently',
+    { pullRequests: [pullRequest({ mergeable: 'CONFLICTING', conflictComment: RECENT })] },
+  ],
+  [
+    'conflicts they were not told of',
+    { pullRequests: [pullRequest({ mergeable: 'CONFLICTING' })] },
+  ],
   ['an assignee who got no reminder', { issueComments: [], warnings: 1 }],
   [
     'a reminder to another assignee of the issue',
@@ -535,6 +596,17 @@ for (const [name, { warnings = 0, ...options }] of KEPT) {
     assert.deepEqual(core.failed, []);
   });
 }
+
+test('keeps: conflicts that GitHub has not computed', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const github = fakeGithub({
+    pullRequests: [pullRequest({ mergeable: 'UNKNOWN', conflictComment: OVERDUE })],
+  });
+  const core = await runningTimers(t, run(github));
+
+  assert.deepEqual(github.calls.unassigned, []);
+  assert.equal(core.warnings.length, 1);
+});
 
 test('a lookup that fails is reported', async () => {
   const core = await run(fakeGithub({ failing: 'activity' }));

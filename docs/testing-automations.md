@@ -22,6 +22,9 @@ them, so they skip. These are `review-requested`, `pull-request-label`, `contrib
 `contributor-issue-comment`, plus `holiday-message` while it is turned on and today is within its
 dates.
 
+`merge-conflict-alert` runs on a schedule or by hand, whoever starts it, but acts only on pull
+requests by contributors.
+
 Use a second GitHub account that is not in the organization. It needs no permissions, secrets, or
 app. To open a pull request, fork `test-actions` and open one back to it. `pull_request_target` then
 runs in `test-actions` with `test-actions`' secrets rather than the fork's. For an issue or comment,

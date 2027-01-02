@@ -18,10 +18,10 @@ on:
         description: Unused - accepted until every consumer stops forwarding it
         required: false
       LE_BOT_APP_ID:
-        description: "Forwarded to: review-requested, pull-request-label, dependabot-reviewer, contributor-pr-reply, pull-request-template, holiday-message, issue-open, issue-label-header, good-first-issue-comment, community-contribution-label, issue-validation, issue-validation-done, contributor-issue-comment, inactivity-reminder, unassign-inactive-issues"
+        description: "Forwarded to: review-requested, pull-request-label, dependabot-reviewer, contributor-pr-reply, pull-request-template, holiday-message, issue-open, issue-label-header, good-first-issue-comment, community-contribution-label, issue-validation, issue-validation-done, contributor-issue-comment, inactivity-reminder, unassign-inactive-issues, merge-conflict-alert"
         required: true
       LE_BOT_PRIVATE_KEY:
-        description: "Forwarded to: review-requested, pull-request-label, dependabot-reviewer, contributor-pr-reply, pull-request-template, holiday-message, issue-open, issue-label-header, good-first-issue-comment, community-contribution-label, issue-validation, issue-validation-done, contributor-issue-comment, inactivity-reminder, unassign-inactive-issues"
+        description: "Forwarded to: review-requested, pull-request-label, dependabot-reviewer, contributor-pr-reply, pull-request-template, holiday-message, issue-open, issue-label-header, good-first-issue-comment, community-contribution-label, issue-validation, issue-validation-done, contributor-issue-comment, inactivity-reminder, unassign-inactive-issues, merge-conflict-alert"
         required: true
       SLACK_COMMUNITY_NOTIFICATIONS_WEBHOOK_URL:
         description: "Forwarded to: contributor-pr-reply, holiday-message, contributor-issue-comment, unassign-inactive-issues"
@@ -79,7 +79,7 @@ jobs:
       pull-requests: write
   schedule-workflow-dispatch:
     name: Schedule Workflow Dispatch
-    if: ${{ ((github.event_name == 'schedule' && github.event.schedule == '1 0 * * 4') || github.event_name == 'workflow_dispatch') || ((github.event_name == 'schedule' && github.event.schedule == '1 0 * * 1') || github.event_name == 'workflow_dispatch') }}
+    if: ${{ ((github.event_name == 'schedule' && github.event.schedule == '1 0 * * 4') || github.event_name == 'workflow_dispatch') || ((github.event_name == 'schedule' && github.event.schedule == '1 0 * * 1') || github.event_name == 'workflow_dispatch') || ((github.event_name == 'schedule' && github.event.schedule == '1 1 * * *') || github.event_name == 'workflow_dispatch') }}
     uses: learningequality/.github/.github/workflows/automation-group-schedule-workflow-dispatch.yml@main
     permissions:
       contents: read
