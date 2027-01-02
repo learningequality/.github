@@ -1,0 +1,51 @@
+name: Posts the summary of contribution opportunities and instructions to the public dev-community Slack channel
+on:
+  schedule:
+    - cron: '0 1 * * 1,3,5'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Log the message instead of posting it'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  post-contribution-opportunities:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate App Token
+        id: generate-token
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.LE_BOT_APP_ID }}
+          private-key: ${{ secrets.LE_BOT_PRIVATE_KEY }}
+          permission-issues: read
+          permission-pull-requests: read
+      - name: Checkout .github repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Prepare Slack message
+        id: summary
+        uses: actions/github-script@v9
+        with:
+          github-token: ${{ steps.generate-token.outputs.token }}
+          retries: 3
+          script: |
+            const script = require('./scripts/contribution-opportunities.js');
+            return await script({ github, context, core });
+        env:
+          DRY_RUN: ${{ inputs.dry_run || false }}
+      - name: Post to the public dev-community Slack channel
+        if: ${{ steps.summary.outputs.slack_message }}
+        uses: slackapi/slack-github-action@v4.1.0
+        with:
+          webhook-type: incoming-webhook
+          webhook: ${{ secrets.SLACK_PUBLIC_DEV_COMMUNITY_WEBHOOK_URL }}
+          payload: |
+            {
+              "text": ${{ toJSON(steps.summary.outputs.slack_message) }},
+              "unfurl_links": false,
+              "unfurl_media": false
+            }
